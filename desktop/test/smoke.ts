@@ -157,6 +157,7 @@ try {
             }, paths)
         }
         page.setDefaultTimeout(10_000)
+        await page.emulateMedia({ reducedMotion: 'no-preference' })
         const errors: string[] = []
         page.on('pageerror', error => errors.push(error.message))
         await page.route('https://image.tmdb.org/t/p/w342/fixture-poster.png', route => route.fulfill({
@@ -171,6 +172,7 @@ try {
         await assert.rejects(() => page.evaluate(() => window.episort.execute('nonexistent')), /PLAN_NOT_VALIDATED/u)
         assert.equal(await page.locator('.table-row').count(), 1)
         assert.equal(await page.getByRole('columnheader').count(), 15)
+        assert.equal(await page.locator('.table-scroll').evaluate(table => table.getAnimations({ subtree: true }).length), 0)
         await page.locator('.table-row').getByText('Example Show - S01E02 - Second Episode.MKV', { exact: true }).waitFor()
         const columnHandle = page.getByRole('separator', { name: 'Resize Current name', exact: true })
         const header = page.getByRole('columnheader', { name: 'Current name', exact: true })
@@ -224,6 +226,34 @@ try {
         assert.equal(await page.locator('.top-bar .menu[open]').count(), 1)
         await page.keyboard.press('Escape')
         assert.equal(await page.locator('.top-bar .menu[open]').count(), 0)
+        const helpMenu = page.locator('.top-bar .menu summary').filter({ hasText: /^Help$/u })
+        await helpMenu.evaluate(summary => (summary as HTMLElement).click())
+        await page.waitForFunction(() => document.querySelector('.menu[open] > .widget')?.getAnimations()
+            .some(animation => animation instanceof CSSAnimation && animation.animationName === 'menu-reveal'))
+        await page.getByRole('button', { name: 'About Episort', exact: true }).evaluate(button => (button as HTMLButtonElement).click())
+        const about = page.locator('dialog[aria-label="About Episort"]')
+        await page.waitForFunction(() => document.querySelector('dialog[aria-label="About Episort"][open]')?.getAnimations()
+            .some(animation => animation instanceof CSSTransition && animation.transitionProperty === 'opacity'))
+        await page.waitForFunction(() => {
+            const dialog = document.querySelector('dialog[aria-label="About Episort"][open]')
+            return dialog && getComputedStyle(dialog).opacity === '1'
+        })
+        await page.keyboard.press('Escape')
+        await page.waitForFunction(() => {
+            const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-label="About Episort"]')
+            return dialog && !dialog.open && dialog.getAnimations()
+                .some(animation => animation instanceof CSSTransition && animation.transitionProperty === 'opacity')
+        })
+        await about.waitFor({ state: 'hidden' })
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await helpMenu.evaluate(summary => (summary as HTMLElement).click())
+        assert.equal(await page.locator('.menu[open] > .widget').evaluate(widget => getComputedStyle(widget).animationName), 'none')
+        await page.getByRole('button', { name: 'About Episort', exact: true }).click()
+        await page.getByRole('dialog', { name: 'About Episort' }).waitFor()
+        assert.equal(await about.evaluate(dialog => dialog.getAnimations().length), 0)
+        await page.keyboard.press('Escape')
+        await about.waitFor({ state: 'hidden' })
+        await page.emulateMedia({ reducedMotion: 'no-preference' })
         const scanScreenshot = process.env.EPISORT_SCAN_SCREENSHOT
         if (scanScreenshot) {
             await page.locator('.detail-panel').evaluate(panel => { panel.scrollTop = 0 })
@@ -333,7 +363,10 @@ try {
         await page.getByRole('dialog', { name: 'Choose a folder' }).getByRole('button', { name: /Parent/u }).click()
         await page.getByRole('dialog', { name: 'Choose a folder' }).getByRole('button', { name: /^Cancel ›$/u }).click()
         await page.getByRole('button', { name: 'Select folder', exact: true }).click()
-        await page.getByRole('progressbar', { name: 'Resolving TMDB matches…' }).waitFor()
+        const tmdbProgress = page.getByRole('progressbar', { name: 'Resolving TMDB matches…' })
+        await tmdbProgress.waitFor()
+        assert.equal(await tmdbProgress.getAttribute('aria-valuenow'), '0')
+        assert.match(await tmdbProgress.locator('.progress-fill').evaluate(fill => getComputedStyle(fill).transitionProperty), /transform/u)
         await page.keyboard.press('Escape')
         await page.getByRole('alert').getByText('Scan cancelled.', { exact: true }).waitFor()
         assert.equal(await page.locator('.table-row').count(), 0)

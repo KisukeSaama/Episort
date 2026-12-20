@@ -238,7 +238,7 @@ export function Execution({ run, l }: { run: RunEntry; l: Localize }) {
         : run.status === 'failed' ? l('Execution stopped', 'Exécution arrêtée') : l('Execution complete', 'Exécution terminée')
     return <section className="widget settings-section" aria-live="polite">
         <h2>{label}</h2>
-        <progress aria-label={label} value={run.completed.length} max={Math.max(1, run.operations.length)} />
+        <ProgressBar label={label} value={run.completed.length} max={Math.max(1, run.operations.length)} />
         <p>{run.completed.length} / {run.operations.length}</p>
         {run.pending && <p className="mono">{run.pending}</p>}
         {run.error && <p className="error">{errorMessage(run.error, l)}</p>}

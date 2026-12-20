@@ -364,7 +364,7 @@ function App() {
             </div>
         </aside>
         <main className="content">
-            <div className="screen">
+            <div className="screen screen-entry" key={page === 'scan' ? phase : page}>
                 {notice !== null && <p className="banner error" role="alert">{errorMessage(notice, l)}</p>}
                 {page === 'settings' && preferences && <Suspense fallback={<progress aria-label={t('settings.button')} />}>
                     <SettingsPane preferences={preferences} workspace={workspace} change={changeSettings} localize={l} t={t}
@@ -421,11 +421,11 @@ function App() {
                         approve={execute} back={() => { setPhase('scan'); setPlan(null) }} omitted={[]}
                         resolve={(source, resolution) => void act(async () => setPlan(await api.resolveConflict(plan.id, source, resolution)))}
                         omit={source => void buildPlan([...omitted, source])} />}
-                    {phase === 'execution' && (run ? <Execution run={run} l={l} /> : <progress aria-label={l('Applying plan', 'Application du plan')} />)}
+                    {phase === 'execution' && (run ? <Execution run={run} l={l} /> : <ProgressBar label={l('Applying plan', 'Application du plan')} />)}
                 </>}
             </div>
         </main>
-        {scanning && <Modal title={t('loading.eyebrow')} className="loading-dialog" close={() => void api.cancelScan().catch(setNotice)}>
+        <Modal open={scanning} title={t('loading.eyebrow')} className="loading-dialog" close={() => void api.cancelScan().catch(setNotice)}>
             <p role="status">{t(progress?.matching ? 'loading.scan.tmdb' : 'loading.scan')}</p>
             <ProgressBar label={t(progress?.matching ? 'loading.scan.tmdb' : 'loading.scan')}
                 {...(progress?.matching ? { value: progress.matching.done, max: progress.matching.total } : {})} />
@@ -433,24 +433,24 @@ function App() {
                 : progress ? `${progress.files} ${l('files', 'fichiers')} · ${progress.directories} ${l('folders', 'dossiers')}` : '—'}</p>
             <div className="actions"><Button onClick={() => void api.cancelScan().catch(setNotice)}>{t('loading.cancel')}</Button>
                 <span className="muted">{t('loading.cancel.hint')}</span></div>
-        </Modal>}
+        </Modal>
         {preferences && page === 'scan' && !workspace.connected && !workspace.connecting && !dismissedSetup && <Modal title={l('Setup required', 'Configuration requise')} close={() => setDismissedSetup(true)}>
             <p>{preferences.workspace === 'sftp' ? l('Connect the saved SFTP workspace.', 'Connectez l’espace de travail SFTP enregistré.') : t('settings.required.status')}</p>
             <div className="actions"><Button primary onClick={() => { setDismissedSetup(true); setPage('settings') }}>{l('Open settings', 'Ouvrir les paramètres')}</Button></div>
         </Modal>}
         {picker && <FolderPicker key={picker} initial={workspace.selected} remote={false} localize={l} load={api.folders}
             confirm={confirmInput} close={() => setPicker(null)} {...(filePicker ? { chooseFiles: filePicker } : {})} />}
-        {about && <Modal title={l('About Episort', 'À propos d’Episort')} close={() => setAbout(false)}>
+        <Modal open={about} title={l('About Episort', 'À propos d’Episort')} close={() => setAbout(false)}>
             <div className="brand"><img src={logo} alt="" />Episort {metadata.version}</div>
             <p>{l('Organize series and films using an exact operation plan.', 'Organisez les séries et les films à l’aide d’un plan d’opérations exact.')}</p>
             <div className="actions end"><Button onClick={() => setAbout(false)}>{l('Close', 'Fermer')}</Button></div>
-        </Modal>}
-        {clearHistory && <Modal title={t('history.clear.button')} close={() => setClearHistory(false)}>
+        </Modal>
+        <Modal open={clearHistory} title={t('history.clear.button')} close={() => setClearHistory(false)}>
             <p>{t('history.clear.confirmation')}</p>
             <div className="actions end"><Button onClick={() => setClearHistory(false)}>{l('Cancel', 'Annuler')}</Button>
                 <Button primary onClick={() => { setClearHistory(false); void act(async () => { await api.clearHistory(); setHistory([]); setRun(null) }) }}>
                     {t('history.clear.confirm.button')}</Button></div>
-        </Modal>}
+        </Modal>
     </div>
 }
 

@@ -338,7 +338,7 @@ function RowDetail({ row, match, detail, mark, proposed, update, sequenceSize, s
             setPendingOrder(null)
         } catch (error) { setError(error) } finally { setLoading(false) }
     }
-    return <aside className="widget detail-panel" aria-label={l('File details', 'Détails du fichier')}>
+    return <aside className="widget detail-panel file-detail" aria-label={l('File details', 'Détails du fichier')}>
         <h2 className="section-heading">TMDB</h2>
         {candidate ? <div className="tmdb-detail-card">
             {candidate.poster && <img className="tmdb-detail-poster" src={candidate.poster} alt={candidate.title} />}

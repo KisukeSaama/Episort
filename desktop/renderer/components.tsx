@@ -12,23 +12,31 @@ export function Field({ label, children }: { label: string; children: ReactNode 
     return <label className="field"><span className="caption">{label}</span>{children}</label>
 }
 
-export function Modal({ title, children, close, className = '' }: { title: string; children: ReactNode; close: () => void; className?: string }) {
+export function Modal({ title, children, close, className = '', open = true }: {
+    title: string; children: ReactNode; close: () => void; className?: string; open?: boolean
+}) {
     const ref = useRef<HTMLDialogElement>(null)
     useEffect(() => {
         const dialog = ref.current
-        dialog?.showModal()
         return () => { if (dialog?.open) dialog.close() }
     }, [])
+    useEffect(() => {
+        const dialog = ref.current
+        if (!dialog || dialog.open === open) return
+        if (open) dialog.showModal()
+        else dialog.close()
+    }, [open])
     return <dialog ref={ref} className={`dialog ${className}`} aria-label={title} onCancel={event => { event.preventDefault(); close() }}>
         <div className="dialog-body"><h1>{title}</h1>{children}</div>
     </dialog>
 }
 
 export function ProgressBar({ label, value, max }: { label: string; value?: number; max?: number }) {
-    const percent = value !== undefined && max ? Math.min(100, Math.round(100 * value / max)) : undefined
-    return <div className={`episort-progress ${percent === undefined ? 'indeterminate' : 'determinate'}`}
-        role="progressbar" aria-label={label} aria-valuenow={percent}>
-        <span style={percent === undefined ? undefined : { width: `${percent}%` }} />
+    const fraction = value !== undefined && max && max > 0 ? Math.max(0, Math.min(1, value / max)) : undefined
+    return <div className={`episort-progress ${fraction === undefined ? 'indeterminate' : 'determinate'}`}
+        role="progressbar" aria-label={label} aria-valuenow={fraction === undefined ? undefined : Math.round(100 * fraction)}>
+        <span className="progress-sweep" aria-hidden="true" />
+        <span className="progress-fill" aria-hidden="true" style={{ transform: `scaleX(${fraction ?? 0})` }} />
     </div>
 }
 

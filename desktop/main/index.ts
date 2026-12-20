@@ -330,8 +330,13 @@ function installIpc(settings: Settings, journal: Journal, client: Promise<TmdbCl
                 latest = progress
                 send('scan-progress', progress)
             }, concurrency, selectedInputs)
-            result.matches = await matchInventory(result.rows, await client, request.signal,
-                (done, total) => send('scan-progress', { ...latest, matching: { done, total } }))
+            let lastMatchUpdate = 0
+            result.matches = await matchInventory(result.rows, await client, request.signal, (done, total) => {
+                const now = performance.now()
+                if (done !== 0 && done !== total && now - lastMatchUpdate < 80) return
+                lastMatchUpdate = now
+                send('scan-progress', { ...latest, matching: { done, total } })
+            })
             request.signal.throwIfAborted()
             workflow.scan = result
             await journal.scanResult(workspace, 'SCAN_COMPLETED', { files: String(result.rows.length), warnings: String(result.warnings.length) }, null, selected || workspace.root)
