@@ -186,15 +186,21 @@ try {
         const columnHandle = page.getByRole('separator', { name: 'Resize Current name', exact: true })
         const header = page.getByRole('columnheader', { name: 'Current name', exact: true })
         const cell = page.locator('.table-row').getByRole('cell').nth(1)
+        await columnHandle.scrollIntoViewIfNeeded()
         const handle = (await columnHandle.boundingBox())!
         const originalWidth = (await header.boundingBox())!.width
+        const waitForColumnWidth = (width: number) => page.waitForFunction(expected =>
+            document.querySelector('[aria-label="Resize Current name"]')?.getAttribute('aria-valuenow') === String(expected), width)
         await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
         await page.mouse.down()
-        await page.mouse.move(handle.x + handle.width / 2 + 60, handle.y + handle.height / 2, { steps: 4 })
+        await page.mouse.move(handle.x + handle.width / 2 + 60, handle.y + handle.height / 2)
+        await waitForColumnWidth(originalWidth + 60)
         await page.mouse.up()
+        await waitForColumnWidth(originalWidth + 60)
         assert.equal((await header.boundingBox())!.width, originalWidth + 60)
         assert.equal((await cell.boundingBox())!.width, originalWidth + 60)
         await columnHandle.press('ArrowLeft')
+        await waitForColumnWidth(originalWidth + 48)
         assert.equal((await header.boundingBox())!.width, originalWidth + 48)
         await page.locator('.scan-filters').getByRole('button', { name: 'TMDB', exact: true }).click()
         assert.equal(await page.locator('.table-row').count(), 1)
