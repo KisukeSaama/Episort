@@ -24,6 +24,7 @@ const series = { id: 21, name: 'Example Show', first_air_date: '2020-01-01', pos
     overview: 'The series follows two friends as they explore a new city and learn the stories behind the places they visit. '.repeat(3),
     seasons: [{ season_number: 1 }] }
 const multiSeason = { id: 22, name: 'Orchard Show', seasons: [{ season_number: 1 }, { season_number: 2 }] }
+let sentQuotaLimit = false
 const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1')
     if (request.headers['x-janus-application-id'] !== 'fixture-app' || request.headers['x-janus-api-key'] !== 'fixture-key') {
@@ -32,7 +33,12 @@ const server = createServer((request, response) => {
     }
     response.setHeader('content-type', 'application/json')
     if (url.pathname === '/gateway/tmdb-v3/search/tv') {
-        if (url.searchParams.get('query') === 'Cancel Show') {
+        if (url.searchParams.get('query') === series.name && !sentQuotaLimit) {
+            sentQuotaLimit = true
+            response.writeHead(429, { 'Retry-After': '2' }).end('{}')
+        } else if (url.searchParams.get('query') === 'Ledger Show') {
+            response.writeHead(429, { 'Retry-After': '120' }).end('{}')
+        } else if (url.searchParams.get('query') === 'Cancel Show') {
             setTimeout(() => response.end('{"results":[]}'), 1500).unref()
         } else response.end(JSON.stringify({ results: [url.searchParams.get('query') === multiSeason.name ? multiSeason : series] }))
     }
@@ -106,6 +112,7 @@ try {
     await mkdir(path.join(media, 'Sequence'))
     await mkdir(path.join(media, 'Failure'))
     await mkdir(path.join(media, 'Orders'))
+    await mkdir(path.join(media, 'Quota'))
     await writeFile(path.join(media, input), 'media fixture')
     await writeFile(path.join(media, ignored), 'unselected fixture')
     await writeFile(path.join(media, 'Separate', 'Other.Show.S02E03.mkv'), 'other folder fixture')
@@ -115,6 +122,7 @@ try {
     }
     await writeFile(path.join(media, 'Sequence', 'Unselected.S01E07.mkv'), 'other group')
     await writeFile(path.join(media, failureInput), 'original file')
+    await writeFile(path.join(media, 'Quota', 'Ledger.Show.S01E01.mkv'), 'deferred metadata fixture')
     for (const season of [1, 2]) {
         await writeFile(path.join(media, 'Orders', `Orchard.Show.S0${season}E01.mkv`), 'episode order fixture')
     }
@@ -168,6 +176,7 @@ try {
         console.log(`Workspace available after ${Math.round(performance.now() - started)} ms.`)
         const isolation = await page.evaluate(() => (typeof (window as unknown as { require?: unknown }).require === 'undefined'))
         assert.equal(isolation, true)
+        await page.getByText('TMDB has reached its request limit. Matching will resume when the gateway allows it.', { exact: true }).waitFor()
         await page.locator('.table-row').getByText('Example.Show.S01E02.MKV', { exact: true }).waitFor()
         await assert.rejects(() => page.evaluate(() => window.episort.execute('nonexistent')), /PLAN_NOT_VALIDATED/u)
         assert.equal(await page.locator('.table-row').count(), 1)
@@ -418,6 +427,13 @@ try {
         await page.getByRole('button', { name: 'Apply to this group (2)', exact: true }).click()
         await seasonOne.getByText('Orchard Show - S01E01 - First DVD.mkv', { exact: true }).waitFor()
         await seasonTwo.getByText('Orchard Show - S02E01 - Second DVD.mkv', { exact: true }).waitFor()
+        await page.locator('.workspace-chip').click()
+        await page.getByRole('dialog', { name: 'Choose a folder' }).getByRole('button', { name: /Parent/u }).click()
+        await page.getByRole('button', { name: /^Quota ›$/u }).click()
+        await page.getByRole('button', { name: 'Select folder', exact: true }).click()
+        await page.getByRole('alert').getByText(/The TMDB request limit was reached/u).waitFor()
+        await page.locator('.table-row').getByText('Ledger.Show.S01E01.mkv', { exact: true }).waitFor()
+        await page.locator('.table-row').getByText('REVIEW', { exact: true }).waitFor()
         await page.locator('.top-actions').getByRole('button', { name: 'Reset', exact: true }).click()
         await page.waitForFunction(async () => !(await window.episort.workspace()).inputSelected)
         await assert.rejects(() => page.evaluate(() => window.episort.scan()), /INPUT_FOLDER_REQUIRED/u)

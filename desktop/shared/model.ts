@@ -103,7 +103,7 @@ export interface DirectoryEntry {
 export interface ScanProgress {
     directories: number
     files: number
-    matching?: { done: number; total: number }
+    matching?: { done: number; total: number; retryAt?: number }
 }
 
 export interface ScanMatch {

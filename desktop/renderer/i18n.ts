@@ -84,6 +84,9 @@ export function errorMessage(error: unknown, localize: Localize): string {
     const raw = typeof error === 'string' ? error : error instanceof Error ? error.message.replace(/^.*?Error:\s+/u, '') : ''
     const message = messages[raw]
     if (message) return localize(...message)
+    if (/^TMDB_HTTP_429(?:$| \()/u.test(raw)) return localize(
+        'The TMDB request limit was reached. Some matches may be missing. Try again after the gateway cooldown.',
+        'La limite de requêtes TMDB a été atteinte. Certaines correspondances restent à rechercher. Réessaie après la période d’attente.')
     if (raw.startsWith('TMDB_HTTP_')) return localize('TMDB gateway response ', 'Réponse de la passerelle TMDB ') + raw.slice(10)
     return localize('The operation failed.', 'L’opération a échoué.')
 }

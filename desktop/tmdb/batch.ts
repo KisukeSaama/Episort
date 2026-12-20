@@ -13,6 +13,7 @@ export async function matchInventory(
     const results: ScanMatch[] = []
     let cursor = 0
     let done = 0
+    let quotaFailure: string | null = null
     const search = (query: string, type: 'series' | 'movie') => {
         const key = type + ':' + query.toLowerCase()
         const result = searches.get(key) ?? client.search(query, type, null, signal)
@@ -25,7 +26,8 @@ export async function matchInventory(
             signal.throwIfAborted()
             const result: ScanMatch = { group: row.group, candidate: null, candidates: [], automatic: false, confidence: null, details: null, error: null }
             try {
-                const query = cleanTmdbQuery(row.title || row.path.split('/').at(-1) || '')
+                result.error = quotaFailure
+                const query = quotaFailure ? '' : cleanTmdbQuery(row.title || row.path.split('/').at(-1) || '')
                 if (query) {
                     if (row.kind === 'series' || row.kind === 'movie') {
                         result.candidates = await search(query, row.kind)
@@ -56,6 +58,7 @@ export async function matchInventory(
                 signal.throwIfAborted()
                 const message = error instanceof Error ? error.message : ''
                 result.error = /^(?:JANUS_|TMDB_)/u.test(message) ? message : 'OPERATION_FAILED'
+                if (result.error.startsWith('TMDB_HTTP_429')) quotaFailure = result.error
             }
             results.push(result)
             progress(++done, entries.length)

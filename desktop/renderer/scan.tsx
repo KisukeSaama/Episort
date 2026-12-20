@@ -95,7 +95,8 @@ export function ScanTable({ scan, rows, selected, select, update, choices, detai
             const proposed = resolved ? fileName(nameDestination(resolved, episodes, row.extension)) : draftName(row)
             const status: RowStatus = ignored(row) ? 'ignored' : resolved ? 'tmdb' : choice ? 'pattern'
                 : row.kind === 'unknown' ? 'type' : !proposed ? 'pattern' : candidate || mark?.error || row.confidence < .6 ? 'review' : 'ok'
-            const alert = status !== 'ignored' && (status === 'pattern' || status === 'type' || (!resolved && !!mark?.error)
+            const alert = status !== 'ignored' && (status === 'pattern' || status === 'type'
+                || (!resolved && !!mark?.error && !mark.error.startsWith('TMDB_HTTP_429'))
                 || row.warnings.some(warning => warning !== 'NO_EPISODE_TITLE'))
             return [row.path, { proposed, status, candidate, episodes, destination, alert }] as const
         }))

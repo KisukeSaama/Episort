@@ -108,7 +108,8 @@ function App() {
             setChoices(new Map(resolved.map(match => [match.group,
                 { group: match.group, identity: match.details!.identity, order: 'aired', episodeGroup: '' }])))
             setMatchDetails(new Map(resolved.map(match => [match.group, match.details!])))
-            const failure = result.matches?.find(match => match.error)?.error
+            const failures = result.matches?.filter(match => match.error)
+            const failure = failures?.find(match => match.error?.startsWith('TMDB_HTTP_429'))?.error ?? failures?.[0]?.error
             if (failure) setNotice(failure)
         })
         setScanning(false)
@@ -427,6 +428,10 @@ function App() {
         </main>
         <Modal open={scanning} title={t('loading.eyebrow')} className="loading-dialog" close={() => void api.cancelScan().catch(setNotice)}>
             <p role="status">{t(progress?.matching ? 'loading.scan.tmdb' : 'loading.scan')}</p>
+            {!!progress?.matching?.retryAt && progress.matching.retryAt > Date.now() && <p className="muted" role="status">
+                {l('TMDB has reached its request limit. Matching will resume when the gateway allows it.',
+                    'TMDB a atteint sa limite de requêtes. Les correspondances reprendront dès que la passerelle le permettra.')}
+            </p>}
             <ProgressBar label={t(progress?.matching ? 'loading.scan.tmdb' : 'loading.scan')}
                 {...(progress?.matching ? { value: progress.matching.done, max: progress.matching.total } : {})} />
             <p data-testid="scan-progress" className="caption mono">{progress?.matching ? `${progress.matching.done} / ${progress.matching.total}`

@@ -331,12 +331,23 @@ function installIpc(settings: Settings, journal: Journal, client: Promise<TmdbCl
                 send('scan-progress', progress)
             }, concurrency, selectedInputs)
             let lastMatchUpdate = 0
-            result.matches = await matchInventory(result.rows, await client, request.signal, (done, total) => {
-                const now = performance.now()
-                if (done !== 0 && done !== total && now - lastMatchUpdate < 80) return
-                lastMatchUpdate = now
-                send('scan-progress', { ...latest, matching: { done, total } })
-            })
+            const gateway = await client
+            let matching: { done: number; total: number } | undefined
+            const publishMatch = () => {
+                if (!matching) return
+                const retryAt = gateway.quotaRetryAt
+                send('scan-progress', { ...latest, matching: { ...matching, ...(retryAt > Date.now() ? { retryAt } : {}) } })
+            }
+            const stopQuota = gateway.onQuotaPause(publishMatch)
+            try {
+                result.matches = await matchInventory(result.rows, gateway, request.signal, (done, total) => {
+                    matching = { done, total }
+                    const now = performance.now()
+                    if (done !== 0 && done !== total && now - lastMatchUpdate < 80) return
+                    lastMatchUpdate = now
+                    publishMatch()
+                })
+            } finally { stopQuota() }
             request.signal.throwIfAborted()
             workflow.scan = result
             await journal.scanResult(workspace, 'SCAN_COMPLETED', { files: String(result.rows.length), warnings: String(result.warnings.length) }, null, selected || workspace.root)

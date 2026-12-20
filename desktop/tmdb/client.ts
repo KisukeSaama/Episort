@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import type { Candidate, Episode, EpisodeGroup, Order, SeriesDetails } from '../shared/model.ts'
 import { cleanTmdbQuery, rankCandidates } from './relevance.ts'
 
@@ -15,6 +16,8 @@ const str = (value: unknown): string => typeof value === 'string' ? value.trim()
 const language = 'language=en-US'
 const orders = [null, 'aired', 'absolute', 'dvd', 'digital', 'storyArc', 'production', 'tv'] as const
 const orderOf = (value: JsonObject): number => int(value.order) ?? 0
+const maxQuotaWait = 60_000
+const maxAttempts = 3
 
 function candidate(item: JsonObject, kind: Candidate['kind']): Candidate | null {
     const id = int(item.id)
@@ -44,58 +47,101 @@ function checkIdentity(identity: Pick<Candidate, 'id' | 'kind'>): void {
 export class TmdbClient {
     private nextRequest = 0
     private interval = 20
+    private minimumInterval = 20
     private retryAt = 0
+    private quotaError = new Error('TMDB_HTTP_429')
+    private readonly quotaListeners = new Set<() => void>()
     private inFlight = 0
     private readonly waiting: (() => void)[] = []
 
     constructor(private readonly config: JanusConfiguration | null, private readonly transport: typeof fetch = fetch) {}
 
-    private async schedule(): Promise<void> {
-        if (this.inFlight >= 6) await new Promise<void>(resolve => this.waiting.push(resolve))
-        else this.inFlight++
-        const now = Date.now()
-        const start = Math.max(now, this.nextRequest)
-        this.nextRequest = start + this.interval
-        if (start > now) await new Promise<void>(resolve => setTimeout(resolve, start - now))
+    get quotaRetryAt(): number { return this.retryAt }
+
+    onQuotaPause(listener: () => void): () => void {
+        this.quotaListeners.add(listener)
+        return () => { this.quotaListeners.delete(listener) }
     }
 
-    private recordQuota(headers: Headers): void {
-        const remaining = headers.get('x-janus-ratelimit-remaining')
-        const reset = Number(headers.get('x-janus-ratelimit-reset'))
-        if (remaining !== null && Number.isFinite(reset) && reset * 1000 > Date.now()) {
-            this.interval = Math.min(5000, Math.max(20, (reset * 1000 - Date.now()) / Math.max(1, Number(remaining))))
+    private async acquire(signal?: AbortSignal): Promise<void> {
+        signal?.throwIfAborted()
+        if (this.inFlight < 6) { this.inFlight++; return }
+        await new Promise<void>((resolve, reject) => {
+            const resume = () => { signal?.removeEventListener('abort', abort); resolve() }
+            const abort = () => {
+                const index = this.waiting.indexOf(resume)
+                if (index >= 0) this.waiting.splice(index, 1)
+                reject(signal?.reason)
+            }
+            this.waiting.push(resume)
+            signal?.addEventListener('abort', abort, { once: true })
+        })
+    }
+
+    private async schedule(deadline: number, signal?: AbortSignal): Promise<void> {
+        for (;;) {
+            signal?.throwIfAborted()
+            const now = Date.now()
+            if (this.retryAt > now && this.retryAt > deadline) throw this.quotaError
+            const start = Math.max(this.retryAt, this.nextRequest)
+            if (start <= now) {
+                this.nextRequest = now + Math.max(this.interval, this.minimumInterval)
+                return
+            }
+            await delay(start - now, undefined, { signal })
         }
-        const retry = headers.get('retry-after')
-        if (!retry) return
-        const until = /^\d+$/u.test(retry) ? Date.now() + Number(retry) * 1000 : Date.parse(retry)
-        if (Number.isFinite(until) && until > Date.now()) this.retryAt = until
+    }
+
+    private pauseQuota(until: number): void {
+        if (until <= this.retryAt) return
+        this.retryAt = until
+        for (const listener of this.quotaListeners) listener()
+    }
+
+    private recordQuota(headers: Headers, status: number, attempt: number): void {
+        const now = Date.now()
+        const enteringCooldown = this.retryAt <= now
+        const rawRemaining = headers.get('x-janus-ratelimit-remaining')
+        const remaining = rawRemaining === null ? Number.NaN : Number(rawRemaining)
+        const reset = Number(headers.get('x-janus-ratelimit-reset')) * 1000
+        if (Number.isFinite(reset) && reset > now && Number.isFinite(remaining)) {
+            if (remaining === 0) this.pauseQuota(reset)
+            else if (remaining > 0) this.interval = Math.min(5000, Math.max(20, (reset - now) / remaining))
+        }
+        if (status !== 429) return
+        if (enteringCooldown) this.minimumInterval = Math.min(1000, Math.max(100, this.minimumInterval * 2))
+        const retry = headers.get('retry-after')?.trim() ?? ''
+        const until = /^\d+$/u.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry)
+        this.pauseQuota(Number.isFinite(until) && until > now ? until : now + 1000 * 2 ** attempt)
     }
 
     private async get(route: string, optional = false, signal?: AbortSignal): Promise<JsonObject> {
         if (!this.config) throw new Error('JANUS_NOT_CONFIGURED')
         const { url, applicationId, callerKey } = this.config
-        await this.schedule()
+        const deadline = Date.now() + maxQuotaWait
+        await this.acquire(signal)
         try {
-            signal?.throwIfAborted()
-            const retryIn = Math.ceil((this.retryAt - Date.now()) / 1000)
-            if (retryIn > 0) throw new Error(`TMDB_HTTP_429 (${retryIn})`)
-            let response: Response
-            try {
-                response = await this.transport(url.replace(/\/+$/u, '') + '/gateway/tmdb-v3/' + route, {
-                    headers: { 'X-Janus-Application-Id': applicationId, 'X-Janus-Api-Key': callerKey, Accept: 'application/json' },
-                    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(40_000)]) : AbortSignal.timeout(40_000), redirect: 'error',
-                })
-            } catch { signal?.throwIfAborted(); throw new Error('JANUS_UNAVAILABLE') }
-            this.recordQuota(response.headers)
-            if (!response.ok) {
+            for (let attempt = 0; ; attempt++) {
+                await this.schedule(deadline, signal)
+                let response: Response
+                try {
+                    response = await this.transport(url.replace(/\/+$/u, '') + '/gateway/tmdb-v3/' + route, {
+                        headers: { 'X-Janus-Application-Id': applicationId, 'X-Janus-Api-Key': callerKey, Accept: 'application/json' },
+                        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(40_000)]) : AbortSignal.timeout(40_000), redirect: 'error',
+                    })
+                } catch { signal?.throwIfAborted(); throw new Error('JANUS_UNAVAILABLE') }
+                if (response.ok) {
+                    this.recordQuota(response.headers, response.status, attempt)
+                    return obj(await response.json().catch(() => { throw new Error('TMDB_RESPONSE_INVALID') }))
+                }
+                const correlation = response.headers.get('x-janus-correlation-id') ?? ''
+                const error = new Error(`TMDB_HTTP_${response.status}${/^[\w-]{1,128}$/u.test(correlation) ? ' (' + correlation + ')' : ''}`)
+                if (response.status === 429) this.quotaError = error
+                this.recordQuota(response.headers, response.status, attempt)
                 await response.body?.cancel().catch(() => {})
                 if (optional && response.status === 404 && !response.headers.get('content-type')?.includes('application/problem+json')) return {}
-                const correlation = response.headers.get('x-janus-correlation-id') ?? ''
-                const retry = response.headers.get('retry-after') ?? ''
-                const suffix = [/^[\w-]{1,128}$/u.test(correlation) ? correlation : '', /^\d{1,8}$/u.test(retry) ? retry : ''].filter(Boolean).join(' / ')
-                throw new Error(`TMDB_HTTP_${response.status}${suffix ? ' (' + suffix + ')' : ''}`)
+                if (response.status !== 429 || attempt + 1 >= maxAttempts) throw error
             }
-            return obj(await response.json().catch(() => { throw new Error('TMDB_RESPONSE_INVALID') }))
         } finally {
             const queued = this.waiting.shift()
             if (queued) queued()

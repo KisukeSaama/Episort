@@ -13,6 +13,54 @@ function row(path: string): MediaRow {
         size: 1, extension: '.mkv', ignored: false }
 }
 
+test('a Janus 429 pauses concurrent requests and retries matching without losing groups', async () => {
+    let received429 = 0
+    const calls: { route: string; at: number }[] = []
+    const series = ['First Show', 'Second Show', 'Third Show'].map((name, index) => ({ id: index + 21, name }))
+    const request: typeof fetch = async input => {
+        const url = new URL(String(input))
+        const route = url.pathname.replace('/gateway/tmdb-v3/', '')
+        calls.push({ route, at: Date.now() })
+        if (calls.length === 1) {
+            received429 = Date.now()
+            return Response.json({}, { status: 429, headers: { 'Retry-After': '1' } })
+        }
+        if (route === 'search/tv') return Response.json({ results: series.filter(show => show.name === url.searchParams.get('query')) })
+        const show = series.find(item => route === 'tv/' + item.id)!
+        return Response.json({ ...show, episode_groups: { results: [] }, seasons: [{ season_number: 1 }],
+            'season/1': { episodes: [{ id: show.id * 10, season_number: 1, episode_number: 1, name: 'Pilot' }] } })
+    }
+    const client = new TmdbClient({ url: 'http://localhost', applicationId: 'fixture', callerKey: 'fixture' }, request)
+    const groups = series.map(show => row(show.name.replaceAll(' ', '.') + '.S01E01.mkv'))
+    const inventory = Array.from({ length: 11_232 }, (_, index) => {
+        const source = groups[index % groups.length]!
+        return { ...source, path: `${index}/${source.path}` }
+    })
+    const matches = await matchInventory(inventory, client, AbortSignal.timeout(6000), () => {})
+    assert.equal(matches.length, 3)
+    assert(matches.every(match => match.automatic && match.details?.episodes[0]?.title === 'Pilot' && !match.error))
+    assert.equal(calls.filter(call => call.route === 'search/tv').length, 4)
+    assert(calls.slice(1).every(call => call.at - received429 >= 1000))
+})
+
+test('quota waits can be cancelled and a long Retry-After suppresses additional requests', async () => {
+    let calls = 0
+    const request: typeof fetch = async () => Response.json({}, { status: 429, headers: { 'Retry-After': ++calls === 1 ? '30' : '120' } })
+    const settings = { url: 'http://localhost', applicationId: 'fixture', callerKey: 'fixture' }
+    const client = new TmdbClient(settings, request)
+    const cancellation = new AbortController()
+    const stop = client.onQuotaPause(() => cancellation.abort())
+    await assert.rejects(() => client.search('One Show', 'series', null, cancellation.signal), { name: 'AbortError' })
+    stop()
+    const secondClient = new TmdbClient(settings, request)
+    const pending = ['Alpha', 'Baker', 'Compass', 'Dune', 'Evergreen'].map(name => row(`${name}.S01E01.mkv`))
+    const result = await matchInventory(pending, secondClient, AbortSignal.timeout(2000), () => {})
+    assert.equal(result.length, pending.length)
+    assert(result.every(match => match.error === 'TMDB_HTTP_429'))
+    await assert.rejects(() => secondClient.search('Two Show', 'series', null), /TMDB_HTTP_429/u)
+    assert.equal(calls, 2)
+})
+
 test('batch matches ranked titles by group, preserves suggestions and isolates network failures', async () => {
     const calls: string[] = []
     const request: typeof fetch = async input => {
