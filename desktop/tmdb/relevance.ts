@@ -58,9 +58,12 @@ export function rankCandidates(pool: Candidate[], title: string, kind: MediaKind
         const delta = year && candidate.year ? Math.abs(year - candidate.year) : null
         const yearBoost = delta === null ? 0 : delta === 0 ? .06 : delta === 1 ? .02 : -.15
         const score = Math.max(0, Math.min(1, base + typeBoost + Math.max(0, .04 - rank * .01) + yearBoost))
+        // A namesake leaves the choice to the user, unless the name's year is this candidate's and not the other's
+        // (an entry without a first air date is not of that year either).
         const ambiguous = !!query && names(candidate).includes(query) && pool.some(other =>
             (other.id !== candidate.id || other.kind !== candidate.kind) && names(other).includes(query)
-            && !(year && candidate.year === year && other.year && other.year !== year))
-        return { candidate, score, automatic: score >= .85 && !ambiguous && (kind === candidate.kind || kind === 'unknown') }
-    }).sort((a, b) => b.score - a.score)
+            && !(year && candidate.year === year && other.year !== year))
+        return { candidate, score, sameYear: !!year && candidate.year === year, automatic: score >= .85 && !ambiguous && (kind === candidate.kind || kind === 'unknown') }
+    }).sort((a, b) => b.score - a.score || Number(b.sameYear) - Number(a.sameYear))
+        .map(({ sameYear: _sameYear, ...ranked }) => ranked)
 }

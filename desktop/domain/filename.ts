@@ -21,9 +21,14 @@ export function keyFor(title: string): string {
     return title.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 }
 
+/**
+ * Files of one title and kind. The year in the name is part of it, for series too: "Doctor.Who.1963" and
+ * "Doctor.Who.2005" are two shows. Names without a year form their own group, which the groups list shows as one
+ * title once TMDB gives both the same identity.
+ */
 export function groupFor(row: Pick<MediaRow, 'kind' | 'title' | 'year' | 'path'>): string {
     const title = keyFor(row.title)
-    return title ? JSON.stringify([row.kind, title, row.kind === 'movie' ? row.year : null])
+    return title ? JSON.stringify([row.kind, title, row.kind === 'movie' || row.kind === 'series' ? row.year : null])
         : JSON.stringify([row.kind, row.path])
 }
 
@@ -80,12 +85,16 @@ function explicitMarkers(value: string): Marker[] {
         if (!match) return []
         const result = marker(match, label, confidence, { season: Number(match[1]), episodes: [Number(match[2])] })
         if (label === 'SxxExx') {
-            const continuation = /(?:[\s._-]{0,3}e(?:p)?(\d{1,4})|[-+&](\d{1,4}))(?!\d)/iyu
+            const continuation = /(?:([\s._-]{0,3})e(?:p)?(\d{1,4})|([-+&])(\d{1,4}))(?!\d)/iyu
             continuation.lastIndex = result.end
             for (let next = continuation.exec(value); next; next = continuation.exec(value)) {
-                const episode = Number(next[1] ?? next[2])
-                const gap = episode - (result.episodes.at(-1) ?? 0)
+                const episode = Number(next[2] ?? next[4])
+                const previous = result.episodes.at(-1) ?? 0
+                const gap = episode - previous
                 if (gap <= 0 || gap > 24) break
+                // A dash names a range, as media servers read it: S01E02-E04 holds 02, 03 and 04.
+                const range = (next[1] ?? next[3] ?? '').trim() === '-'
+                if (range) for (let between = previous + 1; between < episode; between++) result.episodes.push(between)
                 result.episodes.push(episode)
                 result.end = continuation.lastIndex
             }

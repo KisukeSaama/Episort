@@ -1,6 +1,6 @@
 # Repository Guidelines
 
-Episort is a desktop app that sorts TV series episodes and films (`.avi`, `.mp4`, `.mkv`) using TMDB references, including aired, DVD and absolute orders. The user-selected workspace may mix several series and may be local or reached over SFTP.
+Episort is a desktop app that sorts TV series episodes and films (`.avi`, `.mp4`, `.mkv`) using TMDB references, including aired, DVD and absolute orders. The folder the user chooses to analyse may mix several series and may be local or reached over SFTP.
 
 Stack includes Node 24, strict TypeScript, Electron, React and Vite. Main-process functionality lives in `desktop/main`, `desktop/domain`, `desktop/filesystem`, `desktop/tmdb` and `desktop/persistence`. Renderer and preload code live in their own directories. Shared contracts live in `desktop/shared`, tests in `desktop/test`, and static files in `assets`.
 
@@ -22,24 +22,24 @@ Use four-space indentation and explicit domain names. Keep TypeScript strict and
 
 Use Node's test runner with `*.test.ts` files and Playwright's Electron support for the production smoke test. Filesystem tests must use temporary directories and synthetic media names. Default to TDD. For UI-only changes, document visual verification and add lower-level tests for extracted logic.
 
-`episort://` links (`desktop/shared/launch.ts`) name a volume and folder names below it. Resolve the names under the workspace root and drop a request when any check fails. Register the Windows handler for the current user only. Linux packages declare the scheme in their desktop entry.
+`episort://` links (`desktop/shared/launch.ts`) name a volume and folder names below it. Resolve the names under the remembered starting folder (the last local folder, or the server's starting folder) and drop a request when any check fails. Register the Windows handler for the current user only. Linux packages declare the scheme in their desktop entry.
 
 ## Security
 
-TMDB API keys and read access tokens live exclusively in the Janus vault and must never be committed or distributed. The Janus URL, Episort application ID, and Janus caller key are intentionally embedded in official Episort builds so end users need no credentials; the operator accepts exposure and manages restrictions, monitoring, rotation, and revocation in Janus. Never commit other keys or tokens, real media paths, or private library metadata.
+TMDB API keys and read access tokens live exclusively in the Janus vault and must never be committed or distributed. The Janus URL, Episort application ID, and Janus caller key are intentionally embedded in official Episort builds so end users need no credentials; the operator accepts exposure and manages restrictions, monitoring, rotation, and revocation in Janus. See @JANUS.md for how to call the gateway. Never commit other keys or tokens, real media paths, or private library metadata.
 
-All scans, folder creation, renaming, and moving operations must stay inside the configured working directory. Never touch files outside it.
+There is no imposed root. Locally the user freely picks what to analyse: any mix of folders and files, added by dialog or drag and drop; on a server, the remembered folder is only where browsing starts, and the user may go anywhere the account can reach (one connection per analysis, no local/remote mix). Each analysis runs in one global mode, Series or Films (Plex and Jellyfin need separate libraries): only that kind is planned, the other kind is left untouched and reported. Sorting happens in place: the analysis destination (by default the deepest folder containing every selected item; the user may change it) receives the layout below directly. The boundary of an analysis is its selected items plus its destination folder: every scan, folder creation, rename, move, trash and deletion touches only those, and only after the plan is validated. Never touch files outside them. Each run journals its absolute destination folder and source locations so History can resume or restore it later.
 
-A workspace may live on a server reached over SFTP (`desktop/filesystem/sftp.ts`, ssh2). Local and remote workspaces share the same scanner and boundary checks. Execute SFTP operations through the SFTP protocol. The user's SSH secret stays in local settings under platform protection on Windows and is kept out of Janus requests and logs. One server is remembered at a time.
+The analysed folder may live on a server reached over SFTP (`desktop/filesystem/sftp.ts`, ssh2). Local and remote folders share the same scanner and boundary checks. Execute SFTP operations through the SFTP protocol. The user's SSH secret stays in local settings under platform protection on Windows and is kept out of Janus requests and logs. One server is remembered at a time.
 
 ## UI / Design System
 
-All UI work follows `docs/design-system.md` — the source of truth for tokens, layout, components, and do/don't rules.
+All UI work follows `DESIGN.md` (repository root): the source of truth for tokens, type, layout, components, states and do/don't rules. Its "Console map" section belongs to another product and does not apply to Episort. `docs/design-system.md` documents the Episort-specific components built on it.
 
-- Reuse existing classes (`.card`, `.widget`, `.button`, `.section-heading`, `SettingsPane`, …); no parallel styles.
-- Use the tokens defined in `desktop/renderer/app.css` for component colors.
-- New component → edit `app.css` first, then update `docs/design-system.md` (§2 tokens + §4 anatomy/class/rules) in the same change.
-- "No fabricated state": every label/value comes from a real view-model signal or shows `—`.
+- Reuse existing components; no parallel styles. No hardcoded color, size, radius or spacing: use the tokens.
+- New component: add it with tokens only, then describe it in `docs/design-system.md` in the same change.
+- Light and dark themes follow the operating system; there is no in-app theme choice.
+- "No fabricated state": every label/value comes from a real view-model signal or shows a muted `-`.
 
 ## Media Operations Guardrails
 
@@ -48,13 +48,22 @@ Do not rename, move, or delete media files without explicit user confirmation. T
 1. Validate the detected pattern (series grouping, season assignment, ordering, ignored/ambiguous files).
 2. Validate the exact file operation plan (every source and destination path).
 
-Never assume all files in a working directory belong to the same show — surface the proposed series groups for validation before producing the TMDB-backed rename/move plan. Target layout:
+Never assume all files in an analysed folder belong to the same show — surface the proposed series groups for validation before producing the TMDB-backed rename/move plan. Target layout, guaranteed compatible with Plex and Jellyfin (one scheme, no custom formats):
 
 ```text
-Series Name in English/
-  Season XX/
-    Series Name in English - SXXEXX - Episode Title in English.original-extension
+Series mode, in the destination:
+  Series Name in English (Year)/
+    Season 01/
+      Series Name in English (Year) - S01E01 - Episode Title in English.original-extension
+      Series Name in English (Year) - S01E02-E03 - First Episode Title.original-extension
+    Season 00/
+      Series Name in English (Year) - S00E01 - Special Title.original-extension
+Films mode, in the destination:
+  Movie Title (Year)/
+    Movie Title (Year).original-extension
 ```
+
+Season numbers are zero-padded, specials go to `Season 00`, multi-episode files use `SxxEyy-Ezz`. Characters reserved on Windows or by the media servers (`< > : " / \ | ? *`) are replaced (`:` becomes ` - `), accents and other Unicode letters are kept. No provider IDs in names.
 
 Original file extension is preserved.
 

@@ -1,0 +1,109 @@
+/*
+ * The About and keyboard shortcuts windows (desktop/main/panels.ts). Their own pages, so they carry the few DESIGN.md
+ * tokens they use; the values are those of desktop/renderer/app.css and change with them. The theme follows the OS
+ * live through prefers-color-scheme, and main paints the same --canvas behind the page before it loads.
+ */
+
+@font-face {
+    font-family: Inter;
+    font-style: normal;
+    font-display: block;
+    font-weight: 100 900;
+    src: url('../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2-variations');
+}
+
+:root {
+    --canvas: #f7f8fa;
+    --surface: #fff;
+    --border: #e6e8ec;
+    --border-strong: #d3d7de;
+    --text: #14161a;
+    --text-muted: #5e6470;
+    --text-subtle: #6b7280;
+    --focus: #ab4c00;
+    --radius-sm: 6px;
+    --radius: 8px;
+    --s1: 4px;
+    --s2: 8px;
+    --s3: 12px;
+    --s4: 16px;
+    --s5: 24px;
+    --titlebar: 38px;
+    --control-sm: 28px;
+    --hairline: 2px;
+    --motion: 130ms ease-out;
+    --font: Inter, 'Segoe UI', system-ui, sans-serif;
+    --type-page: 600 20px/28px var(--font);
+    --type-title: 600 15px/22px var(--font);
+    --type-label: 500 12px/16px var(--font);
+    --type-badge: 500 11px/20px var(--font);
+    --type-body: 400 13px/20px var(--font);
+    --type-caption: 400 12px/16px var(--font);
+    --panel-logo: 88px;
+
+    color-scheme: light;
+    font: var(--type-body);
+    font-feature-settings: 'cv11', 'ss01';
+    color: var(--text);
+    background: var(--canvas);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --canvas: #141519;
+        --surface: #1b1d22;
+        --border: #2e3138;
+        --border-strong: #3c4049;
+        --text: #eceef1;
+        --text-muted: #a0a6b1;
+        --text-subtle: #8b919c;
+        --focus: #ff7e22;
+        color-scheme: dark;
+    }
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; overflow: hidden; -webkit-font-smoothing: antialiased; cursor: default; user-select: none; }
+h1, h2, p, dl, dd { margin: 0; }
+img { display: block; -webkit-user-drag: none; }
+:focus-visible { outline: var(--hairline) solid var(--focus); outline-offset: 2px; }
+kbd { font: var(--type-badge); line-height: 16px; color: var(--text-subtle); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 var(--s1); white-space: nowrap; }
+
+/* The band under the native window buttons (title bar overlay): the window's title, and a handle to move it. */
+.panel-bar {
+    flex: none; display: flex; align-items: center; height: var(--titlebar);
+    padding: 0 max(var(--s3), calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--s2))) 0 max(var(--s4), calc(env(titlebar-area-x, 0px) + var(--s2)));
+    border-bottom: 1px solid var(--border); font: var(--type-label); color: var(--text-muted);
+    -webkit-app-region: drag;
+}
+.panel-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.link-button {
+    padding: 0; border: 0; border-radius: 2px; background: none; color: var(--text); font: inherit; font-weight: 500; cursor: pointer;
+    text-decoration: underline; text-decoration-color: var(--border-strong); text-decoration-thickness: 1px; text-underline-offset: 3px;
+    transition: text-decoration-color var(--motion);
+}
+.link-button:hover { text-decoration-color: currentColor; }
+
+/* About: logo, name, version, then the links, the TMDB attribution and the licence, centred. */
+.about { flex: 1; display: flex; flex-direction: column; align-items: center; padding: var(--s5) var(--s5) var(--s4); text-align: center; }
+.about-logo { width: var(--panel-logo); height: var(--panel-logo); margin-top: auto; }
+.about-name { margin-top: var(--s3); font: var(--type-page); letter-spacing: -0.01em; }
+.about-version { margin-top: var(--s1); font: var(--type-caption); color: var(--text-subtle); font-variant-numeric: tabular-nums; user-select: text; }
+.about-description { margin-top: var(--s3); max-width: 320px; color: var(--text-muted); }
+.about-links { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s2) var(--s4); margin-top: var(--s4); }
+.about-foot { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: var(--s3); width: 100%; padding-top: var(--s4); border-top: 1px solid var(--border); }
+.about-tmdb { display: flex; align-items: center; gap: var(--s3); text-align: left; }
+.about-tmdb img { height: 16px; width: auto; flex: none; }
+.about-tmdb p, .about-license { font: var(--type-caption); color: var(--text-subtle); }
+
+/* Shortcuts: every command with a shortcut, then the keys of the tables; the window scrolls, the bar stays. */
+.shortcuts { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s2) var(--s4) var(--s4); }
+.shortcuts::-webkit-scrollbar { width: 12px; background: transparent; }
+.shortcuts::-webkit-scrollbar-thumb { background: var(--border-strong); background-clip: padding-box; border: 3px solid transparent; border-radius: var(--radius); min-height: 32px; }
+.shortcut-group { padding: var(--s4) 0 var(--s1); font: var(--type-label); color: var(--text-muted); border-bottom: 1px solid var(--border); }
+.shortcut-group:first-child { padding-top: var(--s2); }
+.shortcut-line { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-height: var(--control-sm); padding: var(--s1) 0; border-bottom: 1px solid var(--border); }
+.shortcut-line dt { min-width: 0; }
+.shortcut-line dd { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s1); }

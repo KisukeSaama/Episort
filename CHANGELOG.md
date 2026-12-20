@@ -6,6 +6,44 @@ All notable changes to Episort are documented in this file.
 
 ### Changed
 
+- Dependencies are up to date: Vite 8 (Rolldown, Oxc and Lightning CSS
+  minifiers) with electron-vite 6, TypeScript 7 (native compiler), ssh2 2
+  (post-quantum `mlkem768x25519-sha256` key exchange when both ends support
+  it, plain `zlib` compression no longer offered by default, Pageant agent support
+  removed upstream), and the latest minor releases of the others.
+  `@types/node` stays on 24.x to match Node 24 and Electron 45. semver is
+  forced to 7.8.6 or later (GHSA-rfgr-cjwv-66j6, ReDoS) under
+  electron-updater, which still pins 7.7.
+- SFTP: a request made just as the server connection closes reports the
+  lost connection like any other, rather than an unexpected error.
+- Library names are guaranteed compatible with Plex and Jellyfin: series
+  and films carry their year (`Series (2008)/Season 01/Series (2008) -
+  S01E01 - Title.mkv`, `Film (2020)/Film (2020).mkv`), specials go to
+  `Season 00`, multi-episode files read `S01E02-E03`, `:` becomes ` - ` and
+  accents are kept. Absolute order names the aired season, episode and title
+  of the same episode. Episodes that do not follow each other are asked
+  about. A library sorted by an earlier version is still recognised, so
+  sorting again never files a second copy.
+- Windows: stop shipping the portable executable. Episort now installs per
+  user with a one-click installer (no administrator rights, no questions),
+  starts when installed, and updates itself from GitHub Releases: at launch it
+  installs a waiting update right away, and while it runs it offers a restart
+  button when one is downloaded. Updates never interrupt file operations.
+  Linux gains an AppImage that updates itself the same way; deb and rpm stay.
+- A `v*` tag on `main` matching `package.json` publishes one GitHub release
+  with every installer and the update metadata.
+- Series files carry their year into their group: `Doctor.Who.1963` and
+  `Doctor.Who.2005` are two shows, and the year in the name now matches the
+  series of that year on its own, even beside a TMDB entry without a date.
+  The groups step says "8 series ready to sort" or "3 films ready to sort",
+  and "What was sorted" shows each library folder with its year.
+- The last local folder is only remembered: Episort no longer opens it at
+  launch nor blocks the window when it is missing. The welcome offers to
+  analyse it again while it exists.
+- The file engine (files, SFTP, TMDB, journal) runs in its own background
+  process so the window stays responsive; TMDB matching streams after the
+  scan rows appear. The theme always follows the system.
+
 - Migrate the desktop application and native packages to strict TypeScript,
   Electron, React and Vite. Existing settings, run events and eligible
   restoration plans can be read by the new application.

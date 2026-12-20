@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -23,7 +23,7 @@ test('mixed local workspace requires pattern and exact plan approval, moves, jou
         const root = join(sandbox, 'workspace')
         const source = 'Downloads/Example.Show.S01E02.MKV'
         const other = 'Downloads/Another.Show.S01E02.mp4'
-        const destination = 'Example Show/Season 01/Example Show - S01E02 - Pilot Part 2.MKV'
+        const destination = 'Example Show (2020)/Season 01/Example Show (2020) - S01E02 - Pilot - Part 2.MKV'
         await mkdir(join(root, 'Downloads'), { recursive: true })
         await writeFile(join(root, source), 'source bytes')
         await writeFile(join(root, other), 'other series')
@@ -55,7 +55,9 @@ test('mixed local workspace requires pattern and exact plan approval, moves, jou
         const reversed = await journal.execute(workspace, workflow.approvedRollback(undo.id).plan, () => {})
         assert.equal(reversed.status, 'finished')
         assert.equal(await readFile(join(root, source), 'utf8'), 'source bytes')
-        assert.deepEqual((await journal.history()).map(entry => entry.completed.length), [1, 1])
+        // The undo also removed the two folders the run had created for the destination.
+        assert.deepEqual((await journal.history()).map(entry => entry.completed.length), [3, 1])
+        await assert.rejects(() => stat(join(root, 'Example Show')))
     } finally { await rm(sandbox, { recursive: true, force: true }) }
 })
 
@@ -113,9 +115,9 @@ test('replacement preserves the existing copy and restores both files on rollbac
     const root = await mkdtemp(join(tmpdir(), 'episort-replace-'))
     try {
         const source = 'incoming/Example.Show.S01E02.mkv'
-        const destination = 'Example Show/Season 01/Example Show - S01E02 - Pilot Part 2.mkv'
+        const destination = 'Example Show (2020)/Season 01/Example Show (2020) - S01E02 - Pilot - Part 2.mkv'
         await mkdir(join(root, 'incoming'))
-        await mkdir(join(root, 'Example Show', 'Season 01'), { recursive: true })
+        await mkdir(join(root, 'Example Show (2020)', 'Season 01'), { recursive: true })
         await writeFile(join(root, source), 'incoming')
         await writeFile(join(root, destination), 'existing')
         const workspace = await Workspace.open(root, localFileSystem)
@@ -126,7 +128,7 @@ test('replacement preserves the existing copy and restores both files on rollbac
         const choices: GroupChoice[] = [{ group: scan.rows[0]!.group, identity, order: 'aired', episodeGroup: '' }]
         const plan = await workflow.plan(workspace, review.id, choices, [], details)
         assert.equal(plan.operations[0]?.issue, 'DESTINATION_FILE_EXISTS')
-        const resolved = await workflow.resolve(workspace, plan.id, source, 'replace', true)
+        const resolved = await workflow.resolve(plan.id, source, 'replace')
         const backup = resolved.operations[0]!
         assert.equal(backup.action, 'backup')
         assert.equal(backup.source, destination)
@@ -167,7 +169,9 @@ test('Java rollback V2 resolves only inside the same workspace and checks the fi
         assert.equal(plan.operations[0]?.issue, null)
         await writeFile(join(root, 'current.mkv'), 'changed data')
         const changed = await journal.rollbackPlan(workspace, plans[0]!)
-        assert.equal(changed.operations[0]?.issue, 'FILE_CONFLICT')
+        // A changed file no longer blocks the whole undo: it is listed apart with its reason.
+        assert.deepEqual(changed.operations, [])
+        assert.deepEqual(changed.excluded, [{ path: 'current.mkv', reason: 'FILE_CHANGED' }])
     } finally { await rm(sandbox, { recursive: true, force: true }) }
 })
 

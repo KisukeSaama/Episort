@@ -106,6 +106,19 @@ test('legacy query cleaning keeps IDs and avoids an automatic match to the wrong
     assert.equal(rankCandidates([candidate], 'Le Flic de Hong Kong', 'movie', 1985)[0]?.automatic, true)
 })
 
+test('the year in the name picks the one series of that year, even beside an undated entry of the same title', () => {
+    const show = (id: number, year: number | null): Candidate => ({ id, kind: 'series', title: 'Doctor Who', original: 'Doctor Who', year, overview: '', poster: null, backdrop: null })
+    // TMDB order: the 1963 series, the 2005 revival, a 2024 entry, and an entry without a first air date.
+    const pool = [show(121, 1963), show(336982, null), show(57243, 2005), show(239770, 2024)]
+    for (const [year, id] of [[2005, 57243], [1963, 121]] as const) {
+        const [best] = rankCandidates(pool, 'Doctor Who', 'series', year)
+        assert.equal(best?.candidate.id, id)
+        assert.equal(best?.automatic, true)
+    }
+    // Without a year the title stays a question.
+    assert.equal(rankCandidates(pool, 'Doctor Who', 'series', null)[0]?.automatic, false)
+})
+
 test('Janus headers, English metadata, append fallback and all three episode orders', async () => {
     const calls: string[] = []
     const series = { id: 21, name: 'Example Show', first_air_date: '2020-01-01', seasons: [{ season_number: 1 }] }
@@ -126,7 +139,10 @@ test('Janus headers, English metadata, append fallback and all three episode ord
         if (route === 'authentication') response.end('{"success":true}')
         else if (url.searchParams.get('language') !== 'en-US') response.writeHead(400).end('{}')
         else if (route === 'search/tv') response.end(JSON.stringify({ results: [series] }))
-        else if (route === 'tv/21') response.end(JSON.stringify({ ...series, ...(append === 'episode_groups' ? { episode_groups: groups } : {}) }))
+        else if (route === 'tv/21') response.end(JSON.stringify({ ...series, ...(append === 'episode_groups,translations' ? {
+            episode_groups: groups,
+            translations: { translations: [{ iso_639_1: 'de', data: { overview: 'Eine Serie.' } }, { iso_639_1: 'fr', data: { overview: 'Une série.' } }] },
+        } : {}) }))
         else if (route === 'tv/21/season/1') response.end(JSON.stringify({ episodes: [episode] }))
         else if (route.startsWith('tv/episode_group/group-')) {
             response.end(JSON.stringify({ groups: [{ order: 2, episodes: [{ ...episode, order: 3 }] }] }))
@@ -141,9 +157,12 @@ test('Janus headers, English metadata, append fallback and all three episode ord
         const [candidate] = await client.search('Example Show', 'series', 2020)
         assert(candidate)
         const aired = await client.details(candidate, 'aired', '')
-        assert.deepEqual(aired.episodes, [{ id: 5, season: 1, number: 2, title: 'Pilot', date: '2020-03-01' }])
+        assert.deepEqual(aired.episodes, [{ id: 5, season: 1, number: 2, title: 'Pilot', date: '2020-03-01', still: null }])
         assert.equal(aired.groups.length, 3)
-        assert.deepEqual((await client.details(candidate, 'dvd', 'group-dvd')).episodes.map(item => [item.season, item.number]), [[3, 4]])
+        // The French overview rides along the English details request: no extra call.
+        assert.deepEqual(aired.identity.overviews, { fr: 'Une série.' })
+        // A lone unnamed group is the first regular season whatever its raw TMDB order value.
+        assert.deepEqual((await client.details(candidate, 'dvd', 'group-dvd')).episodes.map(item => [item.season, item.number]), [[1, 4]])
         assert.deepEqual((await client.details(candidate, 'absolute', '')).episodes.map(item => [item.season, item.number]), [[1, 1]])
         assert(calls.includes('tv/21:season/1') && calls.includes('tv/21/season/1'))
     } finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())) }

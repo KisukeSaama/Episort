@@ -19,6 +19,19 @@ const orderOf = (value: JsonObject): number => int(value.order) ?? 0
 const maxQuotaWait = 60_000
 const maxAttempts = 3
 
+/** A TMDB image URL of the given size, or null unless `path` is a plain image path. */
+function image(path: unknown, size: 'w300' | 'w342' | 'w780'): string | null {
+    const value = str(path)
+    return /^\/[a-z\d_.-]+$/iu.test(value) ? `https://image.tmdb.org/t/p/${size}${value}` : null
+}
+
+/** The French overview from a details page's `translations`, for a French interface; names stay English for Plex. */
+function frenchOverview(item: JsonObject): Pick<Candidate, 'overviews'> {
+    const french = list(obj(item.translations).translations).find(entry => entry.iso_639_1 === 'fr')
+    const text = str(obj(french?.data).overview).trim()
+    return text ? { overviews: { fr: text.slice(0, 5000) } } : {}
+}
+
 function candidate(item: JsonObject, kind: Candidate['kind']): Candidate | null {
     const id = int(item.id)
     if (!id) return null
@@ -26,18 +39,53 @@ function candidate(item: JsonObject, kind: Candidate['kind']): Candidate | null 
     const title = str(kind === 'series' ? item.name : item.title) || original
     if (!title) return null
     const date = str(kind === 'series' ? item.first_air_date : item.release_date)
-    const posterPath = str(item.poster_path)
     return {
         id, kind, title, original, year: /^\d{4}-/u.test(date) ? Number(date.slice(0, 4)) : null,
         overview: str(item.overview),
-        poster: /^\/[a-z\d_.-]+$/iu.test(posterPath) ? 'https://image.tmdb.org/t/p/w342' + posterPath : null,
+        ...frenchOverview(item),
+        poster: image(item.poster_path, 'w342'), backdrop: image(item.backdrop_path, 'w780'),
+        // Only a series' own page carries its counts (not a search result): absent means unknown, never zero.
+        ...(kind === 'series' && int(item.number_of_seasons) ? { seasons: int(item.number_of_seasons)! } : {}),
+        ...(kind === 'series' && int(item.number_of_episodes) ? { episodes: int(item.number_of_episodes)! } : {}),
     }
 }
 
-function episode(item: JsonObject, season: number | null, number: number | null): Episode[] {
+function episode(item: JsonObject, season: number | null, number: number | null, withAired = false): Episode[] {
     const id = int(item.id)
+    const airedSeason = int(item.season_number)
+    const airedNumber = int(item.episode_number)
     return id !== null && season !== null && number !== null
-        ? [{ id, season, number, title: str(item.name) || 'Untitled episode', date: str(item.air_date) || null }] : []
+        ? [{
+            id, season, number, title: str(item.name) || 'Untitled episode', date: str(item.air_date) || null,
+            still: image(item.still_path, 'w300'),
+            ...(withAired && airedSeason !== null && airedNumber !== null ? { aired: { season: airedSeason, number: airedNumber } } : {}),
+        }] : []
+}
+
+const specialsName = /^(?:specials?|extras?|bonus(?:es)?|sp[eé]ciaux|[eé]pisodes sp[eé]ciaux|ova)\b/iu
+const seasonName = /\b(?:season|saison|series|staffel|temporada|stagione)\s*(\d{1,3})\b/iu
+
+/**
+ * Season numbers for the groups of a TMDB episode group. A Specials group is season 0. Other groups use the
+ * season number in their names when every name carries a distinct one, otherwise their position.
+ */
+export function groupSeasons(groups: JsonObject[]): Map<JsonObject, number> {
+    const isSpecial = (group: JsonObject) => specialsName.test(str(group.name))
+        || (list(group.episodes).length > 0 && list(group.episodes).every(item => int(item.season_number) === 0))
+    const regular = groups.filter(group => !isSpecial(group))
+    const named = regular.map(group => {
+        const number = Number(seasonName.exec(str(group.name))?.[1])
+        return Number.isSafeInteger(number) && number > 0 ? number : null
+    })
+    const useNames = named.every(number => number !== null) && new Set(named).size === named.length
+    const seasons = new Map<JsonObject, number>(groups.filter(isSpecial).map(group => [group, 0]))
+    regular.forEach((group, index) => seasons.set(group, useNames ? named[index]! : index + 1))
+    return seasons
+}
+
+export interface TmdbClientOptions {
+    /** Wait before the single retry that follows a network-level failure. Janus retries upstream errors itself. */
+    retryDelay?: number
 }
 
 function checkIdentity(identity: Pick<Candidate, 'id' | 'kind'>): void {
@@ -54,7 +102,11 @@ export class TmdbClient {
     private inFlight = 0
     private readonly waiting: (() => void)[] = []
 
-    constructor(private readonly config: JanusConfiguration | null, private readonly transport: typeof fetch = fetch) {}
+    private readonly retryDelay: number
+
+    constructor(private readonly config: JanusConfiguration | null, private readonly transport: typeof fetch = fetch, options: TmdbClientOptions = {}) {
+        this.retryDelay = options.retryDelay ?? 500
+    }
 
     get quotaRetryAt(): number { return this.retryAt }
 
@@ -121,6 +173,7 @@ export class TmdbClient {
         const deadline = Date.now() + maxQuotaWait
         await this.acquire(signal)
         try {
+            let networkRetried = false
             for (let attempt = 0; ; attempt++) {
                 await this.schedule(deadline, signal)
                 let response: Response
@@ -129,13 +182,23 @@ export class TmdbClient {
                         headers: { 'X-Janus-Application-Id': applicationId, 'X-Janus-Api-Key': callerKey, Accept: 'application/json' },
                         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(40_000)]) : AbortSignal.timeout(40_000), redirect: 'error',
                     })
-                } catch { signal?.throwIfAborted(); throw new Error('JANUS_UNAVAILABLE') }
+                } catch {
+                    signal?.throwIfAborted()
+                    // Janus retries the upstream API; only a reset or timeout before Janus answered earns one more try.
+                    if (networkRetried) throw new Error('JANUS_UNAVAILABLE')
+                    networkRetried = true
+                    attempt--
+                    await delay(this.retryDelay, undefined, { signal })
+                    continue
+                }
                 if (response.ok) {
                     this.recordQuota(response.headers, response.status, attempt)
                     return obj(await response.json().catch(() => { throw new Error('TMDB_RESPONSE_INVALID') }))
                 }
                 const correlation = response.headers.get('x-janus-correlation-id') ?? ''
-                const error = new Error(`TMDB_HTTP_${response.status}${/^[\w-]{1,128}$/u.test(correlation) ? ' (' + correlation + ')' : ''}`)
+                // The message is a stable code; the correlation id stays available for diagnostics only.
+                const error = Object.assign(new Error(`TMDB_HTTP_${response.status}`),
+                    /^[\w-]{1,128}$/u.test(correlation) ? { correlation } : {})
                 if (response.status === 429) this.quotaError = error
                 this.recordQuota(response.headers, response.status, attempt)
                 await response.body?.cancel().catch(() => {})
@@ -180,11 +243,11 @@ export class TmdbClient {
         if (!orders.includes(order)) throw new Error('TMDB_ORDER_INVALID')
         const { id } = identity
         if (identity.kind === 'movie') {
-            const canonical = candidate(await get(`movie/${id}?${language}`), 'movie')
+            const canonical = candidate(await get(`movie/${id}?${language}&append_to_response=translations`), 'movie')
             if (!canonical) throw new Error('TMDB_RESPONSE_INVALID')
             return { identity: canonical, groups: [], episodes: [] }
         }
-        const series = await get(`tv/${id}?${language}&append_to_response=episode_groups`)
+        const series = await get(`tv/${id}?${language}&append_to_response=episode_groups,translations`)
         const canonical = candidate(series, 'series')
         if (!canonical) throw new Error('TMDB_RESPONSE_INVALID')
         const index = series.episode_groups === undefined
@@ -212,14 +275,18 @@ export class TmdbClient {
             return { identity: canonical, groups, episodes }
         }
         const chosen = grouped.find(group => group.order === order && (!selectedGroup || group.id === selectedGroup))
-        if (!chosen) return { identity: canonical, groups, episodes: [] }
+        if (!chosen) return { identity: canonical, groups, episodes: [], orderUnavailable: true }
         const data = await get(`tv/episode_group/${encodeURIComponent(chosen.id)}?${language}`)
         let absolute = 0
-        const episodes = list(data.groups).sort((a, b) => orderOf(a) - orderOf(b)).flatMap(group =>
+        const ordered = list(data.groups).sort((a, b) => orderOf(a) - orderOf(b))
+        const seasons = groupSeasons(ordered)
+        const episodes = ordered.flatMap(group =>
             list(group.episodes).sort((a, b) => orderOf(a) - orderOf(b)).flatMap(item => {
                 if (int(item.id) === null) return []
-                if (int(item.season_number) === 0) return episode(item, 0, int(item.episode_number) ?? orderOf(item) + 1)
-                return order === 'absolute' ? episode(item, 1, ++absolute) : episode(item, orderOf(group) + 1, orderOf(item) + 1)
+                if (int(item.season_number) === 0) return episode(item, 0, int(item.episode_number) ?? orderOf(item) + 1, true)
+                const season = seasons.get(group) ?? 0
+                if (season === 0) return episode(item, 0, orderOf(item) + 1, true)
+                return order === 'absolute' ? episode(item, 1, ++absolute, true) : episode(item, season, orderOf(item) + 1, true)
             }),
         )
         return { identity: canonical, groups, episodes }

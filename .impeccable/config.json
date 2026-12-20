@@ -1,0 +1,23 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-20T13:08:50.422Z",
+        "reason": "DESIGN.md (user-provided design system) mandates Inter as the single family"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "desktop/renderer/app.css"
+        ],
+        "createdAt": "2026-12-20T13:08:50.518Z",
+        "reason": "DESIGN.md mandates a 3px accent bar on the active sidebar item"
+      }
+    ]
+  }
+}

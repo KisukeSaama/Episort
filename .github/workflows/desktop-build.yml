@@ -1,0 +1,178 @@
+name: Desktop builds
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: ['release/**']
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: episort-windows-x64
+            files: |
+              artifacts/*-setup.exe
+              artifacts/*.exe.blockmap
+              artifacts/latest.yml
+          - os: ubuntu-24.04
+            name: episort-linux-x64
+            files: |
+              artifacts/*.AppImage
+              artifacts/*.AppImage.blockmap
+              artifacts/*.deb
+              artifacts/*.rpm
+              artifacts/latest-linux.yml
+          # Apple Silicon runner; the build is universal (arm64 + x64), ad-hoc signed, not notarised.
+          - os: macos-latest
+            name: episort-mac-universal
+            files: |
+              artifacts/*.dmg
+              artifacts/*.zip
+              artifacts/*.zip.blockmap
+              artifacts/latest-mac.yml
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      EPISORT_DISABLE_UPDATES: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Check that the tag is a release of main
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag $GITHUB_REF_NAME does not point to a commit on main."
+            exit 1
+          fi
+          version="$(node -p "require('./package.json').version")"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version."
+            exit 1
+          fi
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install Linux packaging and display dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm cpio fakeroot xvfb xauth libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npm test
+      # Publishing happens once, in the release job, so the two builds never race on the release.
+      - run: npm run package
+      # Same build with the inspector fuse on, which Playwright needs; the release build keeps it off.
+      - run: npm run package:smoke
+      - name: Verify the Windows application
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:EPISORT_EXECUTABLE = (Resolve-Path artifacts-smoke/win-unpacked/Episort.exe).Path
+          npm run smoke
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:EPISORT_SMOKE_REMOTE = '1'
+          npm run smoke
+      # xvfb-run's default screen is 640x480, narrower than the window's minimum (720x520): the layout would not be the
+      # one the smoke test drives. --no-sandbox: Ubuntu 24.04 restricts the unprivileged user namespaces Chromium's
+      # sandbox needs, and the unpacked chrome-sandbox is not setuid root; the packaged app keeps its sandbox.
+      - name: Verify the Linux application
+        if: runner.os == 'Linux'
+        env:
+          EPISORT_EXECUTABLE: ${{ github.workspace }}/artifacts-smoke/linux-unpacked/episort
+          EPISORT_ELECTRON_ARGS: --no-sandbox
+        run: |
+          xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run smoke
+          EPISORT_SMOKE_REMOTE=1 xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run smoke
+      - name: Check the macOS bundle, its signature and the update feed
+        if: runner.os == 'macOS'
+        run: |
+          # The universal bundle (its x64 and arm64 halves are built in mac-universal-*-temp, then removed).
+          app="artifacts/mac-universal/Episort.app"
+          test -d "$app" || { echo "::error::$app is missing"; ls artifacts; exit 1; }
+          # Ad-hoc signature over the whole bundle, made after the fuses were flipped.
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$app" 2>&1 | grep -q 'Signature=adhoc' || { echo "::error::the bundle is not ad-hoc signed"; exit 1; }
+          lipo -archs "$app/Contents/MacOS/Episort" | grep -q arm64
+          lipo -archs "$app/Contents/MacOS/Episort" | grep -q x86_64
+          test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" = com.episort.desktop
+          test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw -o - "$app/Contents/Info.plist")" = episort
+          # Without a Developer ID, Gatekeeper is expected to refuse it (users choose Open Anyway once).
+          if spctl --assess --type execute "$app" 2>/dev/null; then echo "Gatekeeper accepted the bundle"; else echo "Gatekeeper rejects the unsigned bundle, as expected"; fi
+          # What the in-app updater does: the SHA-512 of latest-mac.yml, ditto, then the same signature check.
+          zip="$(ls artifacts/*-mac-universal.zip | head -n 1)"
+          expected="$(grep -A3 "url: $(basename "$zip")" artifacts/latest-mac.yml | sed -n 's/^ *sha512: //p' | head -n 1)"
+          actual="$(openssl dgst -sha512 -binary "$zip" | base64)"
+          test -n "$expected" && test "$expected" = "$actual" || { echo "::error::latest-mac.yml does not match $zip"; exit 1; }
+          extracted="$(mktemp -d)"
+          ditto -x -k "$zip" "$extracted"
+          codesign --verify --deep --strict "$extracted/Episort.app"
+          rm -rf "$extracted"
+      - name: Verify the macOS application
+        if: runner.os == 'macOS'
+        run: |
+          # `--dir` without an arch builds for the runner only (mac-arm64 on macos-latest), which is what the smoke test runs.
+          app="$(ls -d artifacts-smoke/mac*/Episort.app | head -n 1)"
+          test -n "$app" && test -d "$app" || { echo "::error::the smoke build of Episort.app is missing"; ls artifacts-smoke; exit 1; }
+          EPISORT_EXECUTABLE="$PWD/$app/Contents/MacOS/Episort" npm run smoke
+          EPISORT_SMOKE_REMOTE=1 EPISORT_EXECUTABLE="$PWD/$app/Contents/MacOS/Episort" npm run smoke
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: desktop
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Download installers and update metadata
+        uses: actions/download-artifact@v8
+        with:
+          pattern: episort-*
+          path: release-assets
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # electron-updater reads latest.yml / latest-linux.yml / latest-mac.yml and the blockmaps from this release.
+          for required in latest.yml latest-linux.yml latest-mac.yml; do
+            test -f "release-assets/$required" || { echo "::error::$required is missing"; exit 1; }
+          done
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
+          else
+            notes_file="docs/releases/$GITHUB_REF_NAME.md"
+            if [[ -f "$notes_file" ]]; then
+              notes_args=(--notes-file "$notes_file")
+            else
+              notes_args=(--generate-notes)
+            fi
+            gh release create "$GITHUB_REF_NAME" release-assets/* \
+              --verify-tag \
+              --title "Episort $version" \
+              "${notes_args[@]}"
+          fi

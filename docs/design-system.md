@@ -1,53 +1,193 @@
 # Episort design system
 
-Episort is a desktop tool for reviewing file operations. The visual language uses translucent panels over a near-black base, one orange accent, Instrument Sans and a tiling layout. Light mode uses the same component structure with warm surfaces and darker status inks.
+`DESIGN.md` at the repository root is the source of truth: tokens, type scale, spacing, layout, the four
+states of a screen and the pre-ship check. Its "Console map" and the sidebar profile/logout do not apply to
+Episort. This file only lists the Episort components built on it. Every class lives in
+`desktop/renderer/app.css`; colors always come from its tokens.
 
-## 1. Principles
+## 1. Rules specific to Episort
 
-- Source every displayed fact from the workspace, view model or TMDB. Display `—` for absent values.
-- Keep unavailable controls visible and disabled. Put the reason beside the relevant control or in the workflow banner.
-- Display the detected groups before the exact operation plan. Each destructive operation has a visible action and concrete affected path.
-- Reserve TMDB posters for disambiguating a candidate.
-- Use a stroke and surface fill for focus and selection. Keep the accent for controls and actual states.
+- The theme follows the OS (`prefers-color-scheme`, live). There is no in-app theme choice.
+- Every step passes a five-second test: a newcomer can say where they are, what Episort found or will do, and the
+  one thing to do next. Hence one reading order on every step, in one left-aligned column (`--stage`): eyebrow
+  (optional: "Question 2 of 6"), headline stating the outcome or the question with the number that matters ("52 files
+  will be sorted", `--type-display`), one lead sentence, the content, then the action row (`.stage-actions`).
+- One primary action per screen, first in the action row directly under the content (`PrimaryAction`, 40 px high,
+  `--control-lg`), with its shortcut in the tooltip and the focus on it when the step opens, so Enter runs it. When it
+  is disabled, the reason is written right after it. Secondary actions follow, quieter (secondary, ghost or text
+  link); skip, restore and destructive actions sit last, after a `.spacer`.
+- Accent discipline: the orange marks only the primary action and the current focus (focused answer, pressed title bar
+  button, focus ring, progress). Text links ("Change", "Answer now", "See the file details") are neutral
+  (`.link-button`). Warnings use `--warning` with an icon and words, never the accent and never colour alone.
+- Per-line actions are revealed on hover or keyboard focus (`.reveal`), so a list reads as titles, not as a column of
+  identical buttons; they stay in the tab order and are always shown on touch screens.
+- The workflow is an assistant: one screen at a time, one decision at a time, one summary sentence, under a quiet
+  breadcrumb (`SortTrail`) that says which step this is. No KPI rows. Episort is a renaming tool that assists Plex and
+  similar servers, not a library manager: no library tracking, no folder tree.
+- Navigation follows the desktop tools people know: a conventional menubar (File, Edit, View, Sort, Help) in the title
+  bar, a compact sidebar (Sort, History, Settings) and the landmarks that must stay in view. Each landmark has one
+  place: the folder, a server's connection, a sort in progress, a ready update and free space live in the sidebar only.
+- Every command (menubar, sidebar, shortcut, native macOS menu) comes from one registry, `desktop/shared/commands.ts`:
+  one id, one label per language, one shortcut. A command that cannot run is shown disabled with its reason in the
+  tooltip. Menus never bypass a validation: "Validate the groups" and "Start the sort" are enabled only while their
+  screen is shown and run its own button, confirmation included.
+- What is analysed is named in plain words (`FolderLine`, "Selection" then the item's name or "3 chosen items"), never
+  "workspace", never as a root the user is confined to: folders and video files are added freely (system dialogs, drop,
+  or the server browser), and the library goes to a destination the user can change ("Sort into"). One mode at a time,
+  Series or Films, chosen in the title bar (`ModeSwitch`, Ctrl+1 and Ctrl+2); the other kind is left in place and said
+  in one calm line, never as an error.
+- Corners are all rounded or none on a surface. The shell regions (title bar, sidebar, content) are flush rectangles
+  of the window, separated by straight 1 px rules, with no radius. Rounding is kept for elements fully inside the
+  content (cards, list frames, buttons, inputs, posters, menus, toasts, the floating file sheet) and always on all four
+  corners; a frame that clips its rows rounds all four. Never a lone rounded corner.
+- Detail stays one click away: the files table under "See the file details", every exact path under each plan
+  line. Nothing needed for a decision hides deeper than that.
+- No fabricated state: an absent value shows `-` in muted text. No em dash anywhere in the UI.
+- Wording never names infrastructure (gateway, HTTP codes, vault). TMDB is the only service named.
+- Lists that can grow (files, plan, history, run operations, excluded files) are virtualized.
+- Paths are shown relative to the analysed folder with the system separator. On one line (`PathText`), the folder
+  loses its beginning first, then the file name loses its middle, never its last 12 characters (episode number
+  and extension). Where the path matters for a decision (plan tree, duplicate cards), it wraps instead.
+- File names are literal: `calt` is off on `.mono`, `.path` and `.filename` so "1x01" never renders as "1×01".
+- Helper text is the exception. Add one only when the user would otherwise hesitate, make a mistake or miss a
+  consequence: one short sentence, consequence first. Errors say what happened and what to do.
+- Posters come from the TMDB image CDN only (`image.tmdb.org`, already in the CSP) and always sit in a fixed
+  2:3 box (`Poster`). Without a poster the box stays neutral with the kind icon: no invented artwork.
 
-## 2. Tokens
+## 2. Tokens added to DESIGN.md
 
-All component rules read CSS custom properties from `desktop/renderer/app.css`. The root contains the dark tokens. `[data-theme='light']` overrides the same names. The native window overlay uses the corresponding dark and light bar and text colors.
-
-| Tokens | Usage |
+| Token | Use |
 | --- | --- |
-| `--base-start`, `--base-end`, `--ambient-near`, `--ambient-far` | Shell background and restrained accent washes |
-| `--panel`, `--bar`, `--sidebar`, `--input` | Cards, bars, navigation and input surfaces |
-| `--dialog`, `--scrim` | Opaque dialog background and page overlay |
-| `--border`, `--border-bar`, `--border-input` | Panel, separator and control edges |
-| `--accent`, `--accent-hover`, `--accent-ring`, `--accent-ink` | Orange action, hover, keyboard focus and text on orange |
-| `--text`, `--secondary`, `--muted`, `--faint` | Heading, body, secondary and caption text |
-| `--positive`, `--negative` | Verified and failed states |
-| `--motion-control`, `--motion-view`, `--motion-modal`, `--motion-progress`, `--motion-ease-out` | Shared timings and easing for control states, new surfaces and progress updates |
+| `--accent` `#ff7e22`, `--accent-hover` `#f26c00`, `--accent-soft` (`#fff2e6`, dark: 18 % mix) | The orange of the Episort fox, in both themes. |
+| `--accent-ink` (light `#ab4c00`, 5.6:1; dark `#ffa25a`, 8.9:1) | Accent used as text on a surface (active title bar icon, links). |
+| `--on-accent` `#14161a` (7.1:1) | Text and icons on the accent in both themes; white would be 2.5:1. |
+| `--focus` | Focus ring: `--accent-ink` in light, `--accent` in dark. |
+| `--brand` | The logo gradient (`#fcc425`, `#fa602b`, `#e92654`, `#9341cd`). See deviations below. |
+| `--on-danger`, `--chart-1`, `--chart-2` | Text on solid danger; storage meter colors. |
+| `--hairline` (2 px), `--meter` (4 px), `--brand-bar` (6 px) | Focus ring, meter and signature bar thickness. |
+| `--poster-xs` (32 px), `--poster-sm` (48 px), `--poster-md` (72 px), `--poster-lg` (120 px), `--poster-xl` (144 px), `--poster-preview` (160 px), `--still` (96 px), `--still-lg` (160 px) | Poster widths (2:3) and episode still widths (16:9). `xl` is for an answer the user picks; `preview` for the poster shown beside a list line; `--still-lg` where the user identifies an episode. `model/posters.ts` (`posterBox`) repeats the poster widths for `sizes`. |
+| `--font`, `--type-page`, `--type-title`, `--type-body-strong`, `--type-label`, `--type-badge`, `--type-kpi` | Type scale as `font` shorthands. |
+| `--type-display` (600 26/34), `--type-lead` (400 15/24), `--type-caption` (400 12/16) | Reading scale of a step: headline, lead sentence, captions (`.meta`). The key message is never a caption. |
+| `--control-lg` (40 px) | Height of the primary action of a step (`.button.lg`). |
+| `--motion-enter` (160 ms), `--rise` (4 px) | A step appearing: opacity and a 4 px rise, transform only, off under reduced motion. Every other motion stays at or under 200 ms. |
+| `--scrim` | Backdrop of modal dialogs. |
+| `--sidebar` (220 px), `--rail` (56 px) | Sidebar width, expanded and as an icon rail. |
+| `--brand-gradient` (90°), `--brand-line` (180°, reserved), `--brand-wash` (light 4.5 %/2.5 %, dark 3.5 %/2.5 %) | Logo palette only (#fcc425, #fa602b, #e92654, #9341cd), interpolated `in oklab`. Full strength only where something happens: run progress fills (`--brand-gradient`, a slow drift that stops under reduced motion), the brand line of the done screen. `--brand-wash` is the one large-area use: a faint radial wash behind the welcome logo and headline, fading into the canvas. Removed in forced colours. |
+| `--titlebar` (38 px) | Title bar height. The space kept free for the native window buttons comes from the overlay itself (`env(titlebar-area-x)` and `env(titlebar-area-width)`) plus `--s2`; without an overlay the title bar keeps `--s3` on the right. |
+| `--stage` (784 px: 720 px of text between the paddings), `--sheet` (380 px) | Width of the assistant column, the same on every step, and of the side sheet. |
+| `--row` (40 px), `--control` (36 px), `--control-sm` (28 px), `--motion` (130 ms) | Compact rows, controls and transitions. |
 
-Instrument Sans is bundled at 400, 500, 600 and 700. Use 10 px at 600 for captions, 13 px for body and controls, 17 px for panel headings and 22 px at 700 for titles or metric values. Use `.mono` for tabular numbers and wrapping paths. Paths share the same type family. Use the existing spacing rhythm of 4, 6, 8, 12, 14, 16, 20, 24 and 30 px.
+Scrollbars stay the system's own, coloured from the tokens (`scrollbar-color: var(--border-strong) transparent`).
 
-## 3. Layout
+Native title bar overlay: the title bar shares the page background, so light `#f7f8fa` / symbols `#14161a`, dark
+`#141519` / symbols `#eceef1` (`desktop/main/chrome.ts`).
 
-`.app-shell` uses a full-width top bar, a left sidebar and a scrolling content area. The top bar is at least 59 px tall and places run controls on a second row at narrower widths. Window controls belong to the native title-bar overlay. Details stack below the table at narrower widths and plan operations stack their source, destination and action.
+## 3. Components
 
-## 4. Components
-
-| Classes | Anatomy and rules |
+| Class or component | Anatomy and rules |
 | --- | --- |
-| `.top-bar`, `.sidebar`, `.nav-item`, `.workspace-chip` | Workspace, primary commands, navigation and real storage usage. Use reserved space for native window controls. |
-| `.menu`, `.workspace-explorer` | Exclusive menu popups enter with a short fade and close as soon as another menu opens. The workspace tree expands on demand. Place Load beside the scan controls. |
-| `.section-heading`, `.banner`, `.steps` | Section captions, safety or status messages and the current workflow step. |
-| `.metrics`, `.card`, `.widget` | Translucent panels. A metric has a caption and a value. A widget groups related controls and information. |
-| `.button`, `.button.primary`, `.chip` | Secondary controls, the primary action and pressed filter states. Use visible keyboard focus. |
-| `.table-frame`, `.table-header`, `.table-row`, `.column-resizer` | Shared column widths keep the fixed header and virtualized rows aligned. Drag a header edge or use its left and right arrow keys to resize. Double-click the edge or press Home to restore its default. Widths are kept for the current app session. |
-| `.horizontal-scan`, `.tmdb-detail-card` | Preserve all scan columns with horizontal scrolling. The detail card shows the real candidate poster and metadata. |
-| `.scan-metrics`, `.scan-filters` | Keep scan metrics in a wrapping grid and the filter rows separate. |
-| `.execution-result` | Return to the scan table with a visible result and the exact number of completed operations. Keep unfinished rows and link to the corresponding history entry. Use the existing success and error tokens. |
-| `.loading-dialog`, `.episort-progress` | Use one progress bar with a moving highlight for indeterminate work and a scaled fill for known progress. The two states crossfade. Counts follow actual work, so the visual interpolation never delays the next step. |
-| `.detail-panel`, `.field`, `.settings-section` | Editable properties with labels and inline status. Keep paths wrap-safe. |
-| `.dialog`, `.dialog-body`, `.actions` | Native dialog with a heading and explicit actions. Fade the dialog and backdrop on entry and on controlled dismissal. Support Escape and restore focus through the modal lifecycle. |
-| `.folder-list`, `.group-row`, `.candidate` | Bounded folder picker, group-level identity review and TMDB search results. Let candidate descriptions wrap. Reserve the width of the actions and move them below the description on small dialogs. |
-| `.plan-row` | Independently wrapping source and destination paths. Render conflict resolution controls beside the conflict and allow expanding the exact contents of a planned folder rename. |
+| `.titlebar`, `.titlebar-brand`, `.titlebar-nav`, `.titlebar-button`, `.update-button` | Drag region on the page background. Logo and name top left (back to the assistant); History and Settings as two icon buttons top right, each with a tooltip, an `aria-label` and `aria-pressed`. The update button appears only when an update is ready. |
+| `StageHead` (`.stage-head`, `.eyebrow`, `.headline`, `.headline-count`, `.lead`), `.stage-actions`, `.spacer` | Head of every step and its action row, in that order. `.headline-count` is a quiet tabular figure inside a headline ("Sorting 12 of 53"). |
+| `.reveal` | Per-line actions shown on hover or focus within the line (group lines, plan files, history entries, left-out files). |
+| `.page.assistant`, `.page-header` (`PageHeader`), `.top-line` (`TopLine`) | Assistant column (`--stage`). Every page starts at the same left inset (`--s6`) next to the sidebar. The top line holds Back where a page needs one (files detail, history plans). `.page-files` / `.page-fit` make tables fill the window. |
+| `FolderLine` (`.folder-line`, `.folder-item`) | Sidebar landmark: caption "Selection", then one sidebar item: files icon (server icon on a server), the only item's name or "3 chosen items", and on a second caption line where it lives ("On this computer" or `user@host`, with the connection in a word). The whole row opens the selection menu (add folders, add files or from the server, choose where to sort, change the selection, remove all, the server). Every item path and the destination in the tooltip. Hidden while nothing is selected on this computer. In the rail: the icon alone with a status dot. |
+| `Sidebar` (`.sidebar`, `.nav-item`, `.nav-badge`, `.nav-dot`, `.running-sort`, `.foot-line`, `.collapse-button`) | Full-height column on `--surface` with a straight 1 px right border and no rounded corner. One inset (`--s2`) for items, rules and captions; one left edge; 36 px items (`--control`), 18 px icons, `--s3` icon-label gap. Active item: `--accent-soft` and a 3 px accent bar inside its left edge. Top: Sort (badge: open questions, warning tone), History (dot: a sort can be resumed). Middle: `FolderLine`, then the running sort ("Sorting 12 of 53" and a thin meter; a click returns to it). Bottom: "Restart to update" when an update is ready, Settings, then free space (local folders only, caption) with the collapse button at the right. Collapses to a 56 px rail (`--rail`) with Ctrl+B (remembered) and automatically under 900 px; the rail centres every icon in a 36 px square, and tooltips carry label and shortcut. |
+| `Menubar` (`.menubar`, `.menubar-top`, `.menubar-panel`, `.menubar-item`, `.menu-separator`, `.mnemonic`) | Custom menubar in the title bar, after the logo (VS Code style), 13 px muted text, no-drag. Alt or F10 focuses it, Alt+letter opens a menu (mnemonics underlined while Alt is held), arrows move, Esc closes and gives focus back. ARIA menubar, menu, menuitem; disabled items keep `aria-disabled` and their reason as tooltip. Panels reuse `.menu-panel`. Shortcuts sheet (Ctrl+/) lists the registry (`ShortcutList`). |
+| `ContextMenuHost` (`.context-menu`) | Right click, the Menu key or Shift+F10 on a group, a plan file, a table row or a history entry opens the same actions as the line (Change, Leave out or Put back, Show in Explorer and Copy the path for local files, Restore or Resume); on a table selection the actions carry the count. Items may be choices (`menuitemcheckbox`, the column chooser) and start a group under a rule. Disabled items say why. |
+| `SortTrail` (`.trail`, via `SortTop`) | One caption line at the top of the Sort page: Selection › Analysis › Questions › Groups › Plan › Sort. Done steps carry a check (Selection goes back to the selection, keeping it; from the plan, Groups and Questions go back, keeping every answer, as Alt+Left); the current step is text weight plus a 6 px accent dot (the only accent) and shows the question counter ("Questions 2/5"); steps ahead are muted. Questions is left out when nothing was asked. Under 760 px: the current step and "step 3 of 5". `nav` with `aria-current="step"`. Replaces the Back link of the plan. |
+| `ModeSwitch` (`.mode-switch`, `.titlebar-start`) | Series / Films, the one scope of the whole app, in one place: the title bar, centred on the window when the menubar leaves room (grid `minmax(max-content, 1fr) auto minmax(0, 1fr)` with the same padding on both sides, the larger of the two overlay insets, and the start group reaching back into the spare room), after the menubar in Tab order. Compact segmented control (28 px, label type, 14 px Tv and Clapperboard icons), `radiogroup` "What Episort sorts", arrows move the choice, titles give Ctrl+1 / Ctrl+2. The control is no-drag, the title bar around it stays a drag region; padding follows the overlay (`titlebar-area-*`), so it clears the Windows caption buttons and the macOS traffic lights. Disabled with its reason as tooltip while a sort runs ("Available when the sort is done") or an analysis is read. A switch during an analysis reads the same selection again, after the usual confirmation. |
+| `DropTarget` (`.drop-target`, `.drop-card`) | Folders and video files dropped anywhere on the window join the selection (after the usual confirmation when an analysis would be lost); nothing is analysed before Analyse. Main checks each path; the ones it refuses are named in one neutral toast. During a sort, or while a server is connected, a drop is refused in one sentence. |
+| `.stage`, `.stage-text`, `.stage-foot`, `.consequence-line`, `.notice-line` | One step of the assistant. A consequence the user could miss is a `.consequence-line` (warning icon and words in `--warning`); a pending matter with its link is a `.notice-line` on `--warning-soft`. |
+| `.button` (`primary`, `secondary`, `ghost`, `danger`, `danger-solid`, `sm`, `lg`) | 36 px (28 px small, 40 px large) buttons with Lucide icons at 16 px, stroke 1.5. Disabled buttons keep their size, border and background with `--text-subtle` text (AA), never a grey block or a faded opacity (the mode switch too). In `.stage-actions` every non-small button takes the 40 px of the primary, so a row has one height. A ghost button opening a `.top-line` or `.stage-actions` row lines its label up with the column (negative margin of its own padding). |
+| `.badge` (`success`, `warning`, `danger`, `accent`), `.count-badge` | Status and counts. |
+| `.field`, `.segmented`, `.switch`, `.quiet-select`, `.search`, `.storage`, `.meter` | Labelled controls and the free-space meter (Settings only); focus ring is the accent border plus a 3 px `--accent-soft` halo. |
+| `.disclosure`, `.disclosure-chevron` | A closed section ("52 operations in detail", unreadable files, files left out): the summary carries a Lucide chevron that turns a quarter when open, never the browser triangle. |
+| `.state` (`EmptyState`, `ErrorState`), `.skeleton`, `.skeleton-bar`, `.alert`, `.toaster` | The four states: skeleton (rows for tables; `.skeleton-bar` headline, text and meter bars for a step that is not a table, such as the sort in progress), empty with one sentence and one action, plain error with retry, toast bottom left of the content (never over the side sheet), cleared on navigation. |
+| `.progress` | Determinate fill (scaleX) or indeterminate sweep. Static under reduced motion. |
+| `DataGrid` (`ui/data-grid.tsx`: `.table-card`, `.grid-table`, `.data-grid`, `.grid-row`, `.grid-head`, `.header-cell`, `.column-sort`, `.sort-indicator`, `.column-resizer`, `.grid-note`, `.virtual`) | The one table of the app (files, plan, run operations in the result and in History). Virtualised rows (fixed height), sticky header, `role="grid"` with `aria-rowcount`, `aria-rowindex`, `aria-selected`, `aria-multiselectable`, `aria-activedescendant` on the grid (one Tab stop; the focused row stays rendered and scrolled into view) and a polite live region for the selection count. **Columns** come from `GridColumn` (id, label, default width, `min`, one `flex` column that takes the remaining width, `priority`, `visible`, `fixed`, `sort`, `has`, `cell`): drag a divider (the template is written once a frame, committed on release), double-click it to fit the widest visible cell and the header, arrows on a focused divider or Ctrl+Left/Right on a focused header (16 px, 64 with Shift); right-click a header for the column chooser (`menuitemcheckbox`) and "Reset the view". Columns empty for every row hide themselves; under the default widths the lowest `priority` gives way first (never a column the user chose, never because a column was widened: the table scrolls instead). Widths, chosen columns and sort are remembered per table (`localStorage`, `episort.table.<id>`, validated on read: `model/table-columns.ts`, `model/table-sort.ts`). **Sort**: click a sortable header (indicator hidden until hover, `aria-sort`), again descending, a third time back to the table's own order; Shift adds a key (1, 2 by the arrows). Natural, case- and accent-free text, numbers by value, empty values last either way, stable. The plan keeps its execution order by default and says "Display order only" while sorted. **Keyboard and pointer** (`model/grid-keys.ts`, `model/selection-range.ts`): arrows, Page Up/Down, Home/End, type-ahead on the name, Enter opens, Space and Ctrl+click toggle, Shift+arrows and Shift+click select a range over what was selected, Ctrl+A takes the visible selectable rows, Esc clears (and only then leaves the page), Delete leaves out or ignores, Ctrl+C copies the paths ("source → destination" in the plan) with a toast, Menu or Shift+F10 opens the row menu under the focused row. A plain click focuses (and opens the files sheet); a control inside a row acts alone. Selected rows `--accent-soft` (a shade deeper on hover), hover `--surface-muted`, the keyboard ring only after a key. |
+| `TableSearch`, `FilterChips` (`.filter-chips`, `.filter-chip`), `TableCount`, `NoMatch`, `Highlight` (`mark.match`), `.filter-active` | Card header of a table: count and quick filters left, search right. Search is debounced (100 ms), case- and accent-free, every word must match (`model/table-filter.ts`), the words are marked in the visible cells with an accent tint (24 % of `--accent`). Ctrl+F reaches it, Esc clears then returns to the rows, Down enters them. Chips exist only with a count above zero (files: To review, Ignored, Checked; plan: With a problem, Left out, each kind of step; history: Restorable, Interrupted). The count reads "12 of 340" while filtered; the empty result says "No result for “xyz”" with "Clear the filter". A filter never changes what a run does: the plan shows "Filter active" (its tooltip: the sort covers the whole plan) and bulk actions say how many selected rows the filter hides. |
+| `.toolbar`, `.toolbar.bulk` | One control height in a toolbar: fields, selects, menu buttons and buttons take `--control-sm`, `--radius`, a 1 px border and 12 px text. The bulk strip appears under the toolbar while rows are selected and offers only the actions that apply to them, each with its count ("Leave out (3)", "Put back (1)"). |
+| `Checkbox` (`.checkbox`) | The check box of the app: a native input drawn with the tokens. 16 px, `--radius-sm`, 1.5 px `--border-strong` on `--surface`; hover `--text-subtle`; checked or indeterminate (a select-all with some rows) `--accent` fill with a check or bar masked in `--on-accent`; disabled `--surface-muted`, not-allowed cursor; focus ring on keyboard only. The check appears in 120 ms (none with reduced motion); forced colours fall back to `Highlight`. In tables the whole 40 px check cell toggles it. |
+| Scrollbars | Webkit scrollbars in the palette: no arrow buttons, transparent track, `--border-strong` thumb inset 3 px with `--radius`, `--text-subtle` on hover. |
+| `.workbench`, `.sheet` | Table with a docked side sheet; the sheet floats over the table below 1180 px. |
+| `Poster` (`.poster.xs/.sm/.md/.lg/.xl/.fill`) | TMDB poster in a fixed 2:3 box (no layout shift), lazy and async decoded, `alt=""` (the text beside it names the title). `posterSources` gives each box a `srcset` of TMDB widths with `sizes` equal to the box, so the browser takes the smallest sharp one at the screen's density and zoom: `xs`/`sm` w92 or w154, `md`/`lg` w154 or w342, `xl` and the preview w342 or w500; never w780. Falls back to a Tv or Clapperboard icon. A question without any poster drops the box instead of showing an empty one. |
+| `Poster preview` (`.poster-preview`, `preview` prop, `usePreviewFocus`) | Resting 350 ms on a small poster of a list (group lines, plan series heads and films), or reaching its line with the keyboard, shows the poster at `--poster-preview` (w342) in one popover for the whole window: beside the list frame (`data-preview-frame`), right then left, vertically centred on the line, else under or above the line (`previewPlacement`); never over the line read. Moving to the next poster switches at once, without a flash; Esc, scrolling, resizing or leaving hides it. Opacity only, `aria-hidden` (never announced: the line names the title), pointer-events none. |
+| `Still` (`.still`, `.still.lg`) | TMDB episode still (w300) in a fixed 16:9 box; without one, a neutral box with an image-off icon. |
+| `EpisodeCompare` (`.episode-compare`, `.episode-card`) | File sheet: the episode the file is (still, `S01E05` code, title) under the name of the current order; when another order is chosen and not applied yet, the episode the file would become in that order sits beside it, so aired and DVD or absolute orders are compared before applying. "No episode found in this order" when the order has none. |
+| `VirtualLines` | Windowed list of lines of different heights (prefix sums, 600 px overscan). Reports its width so callers lay out cards and estimate wrapped rows. Used by the plan lines and the history timeline. |
+| `.welcome` (`Welcome`, `.welcome-mark`) | Empty selection, in the same column as every step: logo and the `--brand` line on first run, grouped as one mark (`--s3` apart, `--s5` above the headline), "Add the series to sort" (or films), one sentence, the primary action "Add folders" (Ctrl+O), "Add files" (Ctrl+Shift+O), "or drop them here", then "Analyse <starting folder>" and "Connect to a server" as quiet links (`.link-button.quiet`). On a server: "Choose on the server". |
+| `Selection` (`.selection`, `.selection-list`, `.selection-item`, `.selection-row`, `.selection-tools`, `.truncate-start`) | The selection before an analysis: headline "2 folders and 1 file to analyse", one framed list (all four corners rounded, 52 px rows, at most six rows tall then scrolling): icon, name, location (`itemPlaces`: from the analysed folder's name, "Videos\Downloads"; a lone item gives its full parent folder; items sharing one parent show none, the path stays in the tooltip), the video count once a scan has read the item (nothing before, never a column of dashes), an error badge when an item cannot be analysed. Remove is revealed on hover and focus, in the context menu and on Delete. Under it "Add" (menu: folders, video files; on a server one button) and "Remove all", then the destination line, then the primary Analyse (Enter). A blocking problem is one `.notice-line` with the action that fixes it (choose a destination, remove the item); Analyse stays disabled. |
+| `DestinationLine` (`.destination-line`, `.destination-copy`, `.destination-path`, `.destination-actions`) | One framed line: "Sort into", the folder name (semibold) with "(default)" when Episort chose it, its full path in a caption truncated from the start, an error badge (read-only, unavailable). Actions: "Use the default" link when chosen, and "Change…" (system dialog here, the server browser on a server). |
+| `.calm-line` (`OtherKindLine`) | A fact worth knowing that is not a problem: muted words with an info icon and one neutral link. "3 films left in place (Series mode) · Sort the films" above the groups. When the whole selection is of the other kind, the empty state says so with the switch as its primary action. |
+| `.poster-strip`, `.matching-line`, `.progress-group` | While TMDB looks titles up: one summary sentence, the count and the progress bar as one group (`--s2` apart), and the posters as they arrive. Esc stops. |
+| `.question` (`.question-head`, `.choices`, `.choice`) | One question at a time, without a frame of its own: eyebrow "Question 2 of 6 · 11 titles found in 59 files", the question as the headline ("Which “The Office” is it?"), files and seasons as the lead, up to three answers side by side in equal columns so they compare at a glance (poster `xl`, title and year, original title when it differs, kind and for a series "9 seasons · 186 episodes" from its TMDB page, `useSeriesCounts`, nothing when TMDB has no count; three lines of overview; neutral hover, accent only on the focused one; arrows in all four directions move between them), then the actions: "Another title", and last "Leave out" and "Skip" as ghosts. Duplicates: the answer keeping the clearly better copy comes first and is the primary (`answerOrder`). A skipped question leaves its files where they are, and the groups step says so. |
+| `.copies`, `.copy`, `.copy.better` | Duplicates: both copies side by side with quality, size and date and their path wrapped; the better copy is outlined in `--success`. Only the answers the main process announces; "Keep the best quality" only acts where one copy is clearly better. |
+| `.group-list`, `.group-line`, `.left-out`, `.disclosure.quiet` | First validation: one 88 px line per series or film (poster `sm` with its preview, title, year, counts; "Change" and "Leave out" revealed), virtualized; under it the primary and "See the file details"; the files left out sit in a closed disclosure with "Put back". |
+| `frameSize` (`desktop/renderer/model/layout.ts`) | Height of the framed virtual lists (`.group-list`, `.plan-lines-frame`, `.timeline-frame`): as tall as their lines, shrinking to the room the page has but never below three lines; then the list scrolls inside its frame. An opened history entry is measured, so it takes the height of its content. |
+| `.plan-lines-frame`, `.plan-series`, `.plan-line`, `.plan-line.nested`, `.plan-line-button`, `.plan-file`, `.still` | Second validation as a shelf (`planShelf`): one head per series (poster `sm` with its preview, "Example Show (2020)" with the year in `--text-muted`, "Seasons 1-3 · Specials · 24 episodes"; not a control), then its seasons as plain text lines under it ("Season 1", "Specials"), films as one line with their poster `xs`, removals and folder steps as their buckets. The order is the plan's (lines sorted by destination). The list view stays the shared `DataGrid`; headline "52 files will be sorted", removals as a consequence line, then one line per season or film ("Breaking Bad · Season 1", "9 episodes"; trash lines with a warning icon), each expanding to its files: new name, full origin path wrapped, the episode still when TMDB has one, and "Leave out" / "Change my mind" in place. A full list of every operation stays one link away. The frame ends with its last line. |
+| `.timeline-frame`, `.timeline-entry`, `.timeline-detail` | History: one line per sort ("Today, 14:32 · Breaking Bad and 6 more · 52 files sorted · 2 extra copies sent to the trash · Restore"; the copies only when the sort removed some); a status badge only when the outcome is not plain success; Restore is revealed, Resume always shown. The line expands to the analysed folder, linked restores and resumes and the operations. "Clear history" sits after the list, away from the entries. |
+| `.settings-section` | Settings: plain sections separated by a rule, no cards: Server (the one remembered SFTP server and its starting folder; there is no local folder to set, items are chosen on the Sort screen), Language, then TMDB with its attribution. About is its own window (section 6). |
+| `.run-live`, `.brand-progress`, `.run-pending` | A run in progress: "Sorting 12 of 53" as the headline, the `--brand` bar and the file being handled (an empty line of the same height between two files, not a lone dash). |
+| `.stage` with `.success-icon` / `.danger-icon`, `.blocked`, `.poster-wall`, `.wall-tile`, `.left-behind`, `.section-title` | Outcome of a run: headline with the count placed ("52 files sorted") and one sentence (where they are, copies removed), the file a run stopped on before starting (with its destination and the reason), follow-up actions, "What was sorted" (`--poster-md` tiles, one per library folder named as on disk, "Doctor Who (2005)", a small confirmation, not a catalogue wall; never "added to your library": Episort renames and moves, the media server scans on its own), and for a partial restore the files left behind with their reason. |
+| `.dialog`, `.menu-panel`, `.menu-check`, `.folder-list`, `.folder-pick`, `.breadcrumb`, `.candidates` | In-app dialogs for rich content tied to the step only (the server browser, the TMDB search; confirmations are native message boxes, section 6), popover menus (a choice such as the mode carries a check and `menuitemradio`), the in-app server browser and TMDB search results. The server browser adds items (folders ticked beside the row that opens them, video files ticked on their row; with nothing ticked, the folder on screen) or picks the destination folder. |
 
-Use opacity and small translations for entering views or the selected file pane. Keep the table and virtual rows immediately available when scan results arrive. Keep scan progress updates coalesced and honor `prefers-reduced-motion` with immediate view changes, a static indeterminate indicator and an immediate determinate fill. Check dark and light mode, keyboard focus, a narrow window, a long path and a large inventory when changing the shell.
+Gradients, do and don't: at most one noticeable gradient moment per screen, where it means something (welcome, a
+sort at work, a sort done, the current page). Never gradient text, gradient borders on cards, glass or blur panels,
+glows, other hues, or a gradient on a button, badge or outline: primary buttons, the active sidebar bar and the step dot stay flat accent. Screens where nothing is happening (validation, plan, history, settings) carry no gradient.
+
+| Component | Rule |
+| --- | --- |
+| `BeforeAfter` (`.before-after`, `.after-folder`) | A plan file that moves or is renamed: its current path muted, then an arrow and the new path, folders in `--text-muted`, the new file name semibold. Full paths, wrapped, never cut. Screen readers hear "Now: … becomes …". |
+| `.naming-line` | "Names compatible with Plex and Jellyfin", caption with a success check icon, once under the plan headline; the tooltip gives the exact pattern. |
+| `.disk-meter` (sidebar `FreeSpace`) | Free space of the volume holding the folder: thin used/total meter in neutral greys and "386 GB free of 999 GB"; under 10 % or 20 GB the word "Low space" and the warning tone. Hidden when main does not know the figures (a server without the statistics). Not in the rail. |
+| Undo placement | The plan says "Everything can be restored in one click from History." next to Start the sort; the done screen puts Restore right after the primary action. |
+
+## 4. Deliberate deviations from DESIGN.md
+
+- `--brand` is a gradient. It appears only on the logo, the first-run welcome edge, run progress and the
+  sorted-library header line. Never on buttons, text or badges.
+- Posters are imagery inside an otherwise flat UI: they replace tables where the user recognises a show faster
+  than a name (questions, groups, plan lines, run result). Tables stay one link away and remain the reference
+  for editing.
+- No TMDB backdrop images anywhere: faded photographs read as smudges or halos with real-world images. Tried again on the done screen (2026-12-20) as a clipped, desaturated (saturate .3), scrimmed band feathered on all four sides beside the headline, never under text: a saturated green backdrop still read as a green glow, the feathered edge as a fog patch on the canvas in light and dark, and the band had no room at 900 px or 150 % zoom. Dropped. Posters and episode stills are the only imagery.
+- The title bar uses the page background (`--canvas`) instead of `--surface`, so the app reads as one surface. It holds
+  the logo and the menubar; the rest is a drag region up to the native window buttons.
+- Windows high contrast (`forced-colors: active`): buttons, items and the active sidebar entry keep a system border or
+  `Highlight` background, focus is a 2 px `Highlight` outline, meters use `Highlight`, revealed actions stay visible.
+- Step headlines and page titles use `--type-display` (26 px), above the 20 px cap of DESIGN.md: on an assistant that
+  shows one decision per screen, the headline is the screen's only dominant element and must read in one glance.
+
+Check light and dark, French and English, 1280 x 800 and 720 x 520, keyboard focus, a long path and a large
+inventory when changing the shell.
+
+## 5. Launch and update splash, installer
+
+The splash is a separate page (`desktop/renderer/splash.html`, `desktop/splash/`), shown by `desktop/main/splash.ts`
+and driven by the pure state machine `desktop/main/splash-state.ts`. It carries its own copy of the few tokens it uses
+(`desktop/splash/splash.css`, same values as `app.css`).
+
+| Part | Rule |
+| --- | --- |
+| Window | 360 × 420, frameless, not resizable, rounded by Windows 11, `--canvas` as background before the first paint, centred on the display the main window opens on. No preload, no IPC: main dispatches each view into the page. Whole window is a drag region. |
+| When | Release builds only (`EPISORT_DISABLE_UPDATES=1`, tests and development never show it). A launch check still running after 400 ms, a download, the first launch after installing ("Welcome", 1.4 s) and the relaunch into an update. Once shown it stays at least 500 ms. Offline, up-to-date and link launches open the main window directly. It never blocks: a failed check opens the app, a check that has not answered after 3 s opens it, a download without progress for 20 s opens it and goes on in the background (the relaunch button follows). Closing the splash before the app opened quits Episort. |
+| Content | Logo (168 px), "Episort" (`--type-page`), one status line (`--text-muted`), a 176 × 4 px bar on `--border`, one caption (`--text-subtle`, tabular figures): "Version 0.4.0", or while downloading "Version 0.5.0 · 36,1 Mo sur 86,0 Mo". Status: "Recherche de mises à jour…", "Téléchargement de la mise à jour · 42 %", "Installation…", "Redémarrage…", "Bienvenue" (English: "Checking for updates…", "Downloading the update · 42%", "Installing…", "Restarting…", "Welcome"), in the saved language. |
+| Bar | The one gradient: `--brand-gradient` in the thin fill only. Determinate while downloading (real electron-updater percent): the fill slides in and its gradient slides back by as much, so colours are revealed in place. Indeterminate while checking and restarting: a 36 % segment travels across. During a download the window gets a taskbar button with the same progress. |
+| Motion | Transform and opacity only. Entrance: each line rises 6 px and fades in, staggered 60 to 180 ms. The fox breathes (scale 1.014 and 1 px up, 3.6 s, from the base of the stack); the play tag sways ±1.6° from its string hole (4.8 s) as a separate layer (`assets/branding/episort-logo-base.png` with the tag area inpainted, `episort-logo-tag.png`, both cut from the 1024 master). A new status cross-fades (4 px); a new percentage only changes the figure. Exit: fade and scale to 0.98 in 180 ms as the main window appears. Reduced motion (system setting, also sent by main): logo still, bar static (full track at 35 %), fades only. |
+| Installer (Windows) | One-click NSIS: its only window is electron-builder's small progress banner, which takes an icon and one line. Icon: `episort-logo.ico` (installer, uninstaller, banner). Line (`assets/installer/installer.nsh`): "Installation d’Episort…" / "Installing Episort…", or "Mise à jour d’Episort…" / "Updating Episort…" when an update relaunches through it, in the Windows display language (English or French only). It starts Episort when done; that first launch shows the welcome splash. |
+
+Never in the splash: gradient text, glow or blurred blobs, glass, coloured halos, a spinner, or a fabricated figure (the
+percentage and sizes come from electron-updater, the version from the app or the update feed).
+
+## 6. Native message boxes and small windows
+
+Episort behaves as a desktop program, not as web pages stacked in one window (PRODUCT.md, anti-references). What stays
+in the window is rich content tied to the step: the server browser, a group's detail, the comparison of two copies,
+the TMDB search, and toasts.
+
+| Part | Rule |
+| --- | --- |
+| Confirmations | Native message boxes attached to the main window (`dialog.showMessageBox(window, …)`: a sheet on macOS, owned and modal on Windows and Linux; never always on top). The page asks with a kind and a few values (`api.confirm(kind, details)`); main words the box (`desktop/main/confirm.ts`) in the saved language, so a page never writes one. Kinds: `restart-analysis` ("Recommencer l’analyse ?": a new selection, destination or mode, removing items, editing the selection, while answers or a plan would be lost), `run-deletions` (a sort that sends files to the trash or deletes them on the server), `clear-history`, `disconnect` (only when an analysis would be lost), `apply-scope` (a choice made on files of several groups: all of them or this group), `close-during-sort` (closing or Ctrl+Q while files move). Restore and resume need none: their plan is the confirmation, and their removals go through `run-deletions`. |
+| Wording and buttons | Title "Episort", the question as the message, one consequence sentence as the detail; no em dash, French accented, a name cut at 60 characters. The verb first ("Recommencer", "Retirer et trier", "Vider l’historique") then the way out ("Rester ici", "Annuler", "Rester connecté"). Destructive kinds are warnings whose default and Escape keep things as they are; the others are questions. `noLink`. Windows draws them in its light style whatever the theme (the system offers no dark message box). |
+| About | macOS: the system About panel (`app.setAboutPanelOptions`, role `about` in the native menu), with the TMDB sentence and the licence line as credits. Windows and Linux: a 420 × 520 child window of the main one (`desktop/main/panels.ts`, page `desktop/renderer/about.html`, `desktop/panels/`), not resizable, no menu, no taskbar button, caption buttons in the title bar overlay. Logo (88 px), "Episort" (`--type-page`), "Version 0.4.0" (caption, selectable), the one-sentence description, "Notes de version" and "Ouvrir le dossier des journaux" (`.link-button`), then under a rule the TMDB logo (opens themoviedb.org) with the required sentence and the licence line from the README. |
+| Keyboard shortcuts | A 460 × 620 child window (min 360 × 320), resizable, that can stay open beside the app; F1, Ctrl+/ and Help › Keyboard shortcuts open it. Built from `desktop/shared/commands.ts`: one section per menu (Fichier, Édition…), then "Dans les tableaux"; label on the left, `kbd` keys on the right, rows separated by `--border`. |
+| Both windows | One of each: asked again, it comes forward. Escape closes it and the focus returns to the app. Same security as the splash (sandbox, context isolation, the episort-ui CSP, navigation and new windows refused); the About preload exposes one call (`open('notes' | 'logs' | 'tmdb')`), main maps it to fixed addresses. `--canvas` is painted before the page and the window shows at `ready-to-show`, so it never flashes white; the page follows the OS theme live and main recolours the overlay. Their own copy of the few tokens they use (`desktop/panels/panel.css`). The top band is 38 px (`--titlebar`) including its 1 px rule; the overlay is 37 px so the rule runs under the caption buttons, as in the main window. |

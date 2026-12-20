@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- The About window on Windows and Linux (desktop/main/panels.ts, desktop/panels/). Not part of the React app. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Episort</title>
+  </head>
+  <body>
+    <header class="panel-bar"><span></span></header>
+    <main class="about">
+      <img class="about-logo" src="../../assets/branding/episort-logo.png" alt="" draggable="false" />
+      <h1 class="about-name">Episort</h1>
+      <p class="about-version"></p>
+      <p class="about-description"></p>
+      <p class="about-links">
+        <button type="button" class="link-button" data-open="notes"></button>
+        <button type="button" class="link-button" data-open="logs"></button>
+      </p>
+      <footer class="about-foot">
+        <div class="about-tmdb">
+          <button type="button" class="link-button" data-open="tmdb"><img src="../../assets/branding/tmdb-logo-dark.png" alt="TMDB" draggable="false" /></button>
+          <p></p>
+        </div>
+        <p class="about-license"></p>
+      </footer>
+    </main>
+    <script type="module" src="../panels/about.ts"></script>
+  </body>
+</html>
