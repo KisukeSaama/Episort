@@ -6,6 +6,7 @@ import { parseEnv } from 'node:util'
 import { parseLaunchRequest } from '../shared/launch.ts'
 import type { Candidate, DesktopApi, Order, RemoteProfile, RunEntry, WorkspaceState } from '../shared/model.ts'
 import { localFileSystem, Workspace, joinRelative } from '../filesystem/workspace.ts'
+import { completedSources } from '../domain/run-inventory.ts'
 import type { FileSystem } from '../filesystem/workspace.ts'
 import { scanWorkspace } from '../domain/scan.ts'
 import type { ScanSource } from '../domain/scan.ts'
@@ -372,7 +373,20 @@ function installIpc(settings: Settings, journal: Journal, client: Promise<TmdbCl
         const workspace = activeWorkspace()
         const approved = workflow.approved(id)
         workflow.busy = true
-        try { return await journal.execute(workspace, approved, deliver, file => shell.trashItem(file)) } finally { workflow.busy = false; mainWindow?.setProgressBar(-1) }
+        try {
+            const result = await journal.execute(workspace, approved, deliver, file => shell.trashItem(file))
+            workflow.recordExecution(result)
+            const processed = completedSources(result)
+            if (selectedFiles.length) {
+                selectedFiles = selectedFiles.filter(file => !processed(joinRelative(selected, file)))
+                if (!selectedFiles.length) selected = ''
+            } else if (selectedInputs.length) {
+                selectedInputs = selectedInputs.filter(input => !processed(input.path))
+                const lastInput = selectedInputs.at(-1)
+                selected = lastInput?.folder ? lastInput.path : lastInput?.path.split('/').slice(0, -1).join('/') ?? ''
+            }
+            return result
+        } finally { workflow.busy = false; mainWindow?.setProgressBar(-1) }
     })
     bind('history', history)
     bind('clearHistory', () => exclusive(() => journal.clear()))

@@ -3,8 +3,10 @@ import type { RunEntry } from '../shared/model.ts'
 import { Button, Empty, VirtualRows } from './components.tsx'
 import { errorMessage } from './i18n.ts'
 import type { Localize, Translate } from './i18n.ts'
+import { ResizableHeader, useTableWidths } from './table-columns.tsx'
 
 const filters = ['all', 'successful', 'warnings', 'conflicts', 'failed', 'ignored'] as const
+const columnWidths = [140, 175, 140, 120, 160, 170, 100, 130]
 type Filter = typeof filters[number]
 function status(entry: RunEntry): Filter {
     switch (entry.category) {
@@ -36,13 +38,14 @@ function workspaceLabel(entry: RunEntry): string {
     return entry.workspace
 }
 
-export function HistoryTable({ entries, connected, busy, language, l, t, clear, restore, resume }: {
-    entries: RunEntry[]; connected: boolean; busy: boolean; language: 'en' | 'fr'; l: Localize; t: Translate
+export function HistoryTable({ entries, initialSelected, connected, busy, language, l, t, clear, restore, resume }: {
+    entries: RunEntry[]; initialSelected: string | null; connected: boolean; busy: boolean; language: 'en' | 'fr'; l: Localize; t: Translate
     clear: () => void; restore: (id: string) => void; resume: (id: string) => void
 }) {
+    const table = useTableWidths('history', columnWidths)
     const [query, setQuery] = useState('')
     const [filter, setFilter] = useState<Filter>('all')
-    const [selected, setSelected] = useState<string | null>(null)
+    const [selected, setSelected] = useState(initialSelected)
     const stats = useMemo(() => {
         const counters: Record<Filter, number> = { all: entries.length, successful: 0, warnings: 0, conflicts: 0, failed: 0, ignored: 0 }
         for (const entry of entries) counters[status(entry)]++
@@ -73,9 +76,14 @@ export function HistoryTable({ entries, connected, busy, language, l, t, clear, 
             <Button disabled={busy || !entries.length} onClick={clear}>{t('history.clear.button')}</Button>
         </div>
         <div className="split scan-browser">
-            <div className="widget table-frame horizontal-scan history-table" role="table" aria-label={t('history.heading')}>
-                <div className="table-grid table-header history-grid caption" role="row">
-                    {columns.map(column => <span role="columnheader" key={column}>{t(column)}</span>)}
+            <div className="widget table-frame horizontal-scan" style={table.style} role="table" aria-label={t('history.heading')}>
+                <div className="table-grid table-header caption" role="row">
+                    {columns.map((column, index) => {
+                        const label = t(column)
+                        return <ResizableHeader key={column} label={label} resizeLabel={l(`Resize ${label}`, `Redimensionner ${label}`)}
+                            width={table.widths[index]!} defaultWidth={columnWidths[index]!}
+                            resize={(width, save) => table.resize(index, width, save)} />
+                    })}
                 </div>
                 {!visible.length && <Empty title={entries.length ? l('No matching runs', 'Aucune opération correspondante') : t('history.empty.title')}
                     {...(!entries.length ? { hint: t('history.empty.hint') } : {})} />}
@@ -83,7 +91,7 @@ export function HistoryTable({ entries, connected, busy, language, l, t, clear, 
                     const item = entry.operations.length === 1 ? entry.operations[0] : undefined
                     const metrics = entry.metrics ?? {}
                     const operation = t('history.filter.' + status(entry))
-                    return <div className="table-grid table-row positioned history-grid" role="row" aria-selected={entry.id === selected}
+                    return <div className="table-grid table-row positioned" role="row" aria-selected={entry.id === selected}
                         style={{ top: offset }} onClick={() => setSelected(entry.id)}>
                         <span className="table-cell mono" role="cell">{new Date(entry.date).toLocaleString(language)}</span>
                         <span className="table-cell mono" role="cell">{entry.subject ?? item?.source ?? '—'}</span>

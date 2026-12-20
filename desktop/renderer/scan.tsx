@@ -8,8 +8,12 @@ import { Button, Empty, Field, Modal, VirtualRows, bytes } from './components.ts
 import { CandidatePicker } from './review.tsx'
 import type { Localize, Translate } from './i18n.ts'
 import { errorMessage } from './i18n.ts'
+import { ResizableHeader, useTableWidths } from './table-columns.tsx'
 
 const api = window.episort
+
+const columns = ['original', '→', 'proposed', 'group', 'series', 'season', 'episode', 'title', 'year', 'extension', 'type', 'order', 'confidence', 'status']
+const columnWidths = [46, 260, 38, 250, 145, 170, 70, 78, 180, 70, 56, 86, 104, 78, 106]
 
 function kindLabel(kind: MediaRow['kind'], t: Translate): string {
     return t(`scan.media.type.${kind === 'extra' ? 'ignored' : kind}`)
@@ -64,6 +68,7 @@ export function ScanTable({ scan, rows, selected, select, update, updateRows, ch
     details: Map<string, SeriesDetails>; selectMatch: (choice: GroupChoice, details: SeriesDetails) => void; clearMatch: (group: string) => void
     workflow: ReactNode; remote: boolean; l: Localize; t: Translate
 }) {
+    const table = useTableWidths('scan', columnWidths)
     const [query, setQuery] = useState('')
     const [filter, setFilter] = useState<MediaRow['kind'] | 'all'>('all')
     const [statusFilter, setStatusFilter] = useState('all')
@@ -133,7 +138,6 @@ export function ScanTable({ scan, rows, selected, select, update, updateRows, ch
         }])))
         setSequence(null)
     }
-    const columns = ['original', '→', 'proposed', 'group', 'series', 'season', 'episode', 'title', 'year', 'extension', 'type', 'order', 'confidence', 'status']
     const visibleSelectable = displayed.filter(item => !ignored(item))
     function check(path: string, value: boolean, range: boolean) {
         const previous = displayed.findIndex(item => item.path === anchor.current)
@@ -171,7 +175,7 @@ export function ScanTable({ scan, rows, selected, select, update, updateRows, ch
                 <button type="button" className="chip" key={id} aria-pressed={statusFilter === id} onClick={() => setStatusFilter(id)}>{t(`scan.statusFilter.${id}`)}</button>)}
         </div></div>
         <div className="split scan-browser">
-            <div className="widget table-frame horizontal-scan" role="table" aria-label={l('Scan results', 'Résultats de l’analyse')}>
+            <div className="widget table-frame horizontal-scan" style={table.style} role="table" aria-label={l('Scan results', 'Résultats de l’analyse')}>
                 <div className="table-grid table-header caption" role="row">
                     <span className="selection-cell" role="columnheader"><input type="checkbox" aria-label={l('Select all visible rows', 'Sélectionner toutes les lignes visibles')}
                         disabled={!visibleSelectable.length} checked={visibleSelectable.length > 0 && visibleSelectable.every(item => checked.has(item.path))} onChange={event => {
@@ -185,10 +189,18 @@ export function ScanTable({ scan, rows, selected, select, update, updateRows, ch
                                 return result
                             })
                         }} /></span>
-                    {columns.map(column => <span className={column === '→' ? 'table-arrow' : ''} role="columnheader" key={column}>{column === '→' ? column : t('scan.column.' + column)}</span>)}
+                    {columns.map((column, index) => {
+                        if (column === '→') return <span className="table-arrow" role="columnheader" key={column}>{column}</span>
+                        const label = t('scan.column.' + column)
+                        return <ResizableHeader key={column} label={label} resizeLabel={l(`Resize ${label}`, `Redimensionner ${label}`)}
+                            width={table.widths[index + 1]!} defaultWidth={columnWidths[index + 1]!}
+                            resize={(width, save) => table.resize(index + 1, width, save)} />
+                    })}
                 </div>
                 {!scan && <Empty title={t('scan.empty.title')} hint={t('scan.empty.hint')} />}
-                {scan && !displayed.length && <Empty title={l('No matching files', 'Aucun fichier correspondant')} />}
+                {scan && !displayed.length && <Empty title={rows.length
+                    ? l('No matching files', 'Aucun fichier correspondant')
+                    : l('No files remain in this scan', 'Aucun fichier restant dans cette analyse')} />}
                 {!!displayed.length && <VirtualRows rows={displayed} itemKey={item => item.path} label={l('Scan results', 'Résultats de l’analyse')} render={(item, offset, index) => {
                     const preview = previews.get(item.path)!
                     const chosen = choices.get(item.group)
@@ -248,7 +260,7 @@ export function ScanTable({ scan, rows, selected, select, update, updateRows, ch
                 apply={(choice, detail) => selectMatch(choice, detail)} clear={() => clearMatch(row.group)}
                 close={() => select(null)} remote={remote} l={l} t={t} />}
             {!row && <aside className="widget detail-panel"><div className="empty-detail">
-                <Empty title={t('tmdb.noFileSelected')} hint={t('history.detail.empty.hint')} />
+                <Empty title={t('tmdb.noFileSelected')} hint={l('Select a file to see its match and destination.', 'Sélectionnez un fichier pour voir sa correspondance et sa destination.')} />
             </div></aside>}
         </div>
         {row && sequence && <Modal title={l('Checked files span several groups', 'Les fichiers cochés appartiennent à plusieurs groupes')}

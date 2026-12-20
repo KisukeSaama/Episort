@@ -3,6 +3,7 @@ import type { Candidate, GroupChoice, MediaRow, Plan, ReviewResult, RunEntry, Sc
 import type { Workspace } from '../filesystem/workspace.ts'
 import type { Journal } from '../persistence/journal.ts'
 import { groupFor } from '../domain/filename.ts'
+import { remainingScanRows } from '../domain/run-inventory.ts'
 import { makePlan, resolveConflict } from '../domain/plan.ts'
 
 export class Workflow {
@@ -69,6 +70,12 @@ export class Workflow {
         if (!plan || plan.id !== planId) throw new Error('PLAN_NOT_VALIDATED')
         this.prepared = null
         return plan
+    }
+
+    recordExecution(run: RunEntry): void {
+        this.generation++
+        this.review = null
+        if (this.scan) this.scan = { ...this.scan, rows: remainingScanRows(this.scan.rows, run) }
     }
 
     async resolve(workspace: Workspace, id: string, source: string, resolution: 'replace' | 'delete', localTrash: boolean): Promise<Plan> {

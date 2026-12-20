@@ -47,7 +47,7 @@ export function CandidatePicker({ query: initial, kind, year, l, close, choose, 
         {!busy && searched && !candidates.length && !error && <Empty title={l('No TMDB result', 'Aucun résultat TMDB')} />}
         <div className="row-list">{candidates.map(candidate => <div key={candidate.kind + candidate.id} className="widget candidate">
             {candidate.poster && <img src={candidate.poster} alt="" loading="lazy" />}
-            <div><h2>{candidate.title}{candidate.year ? ` (${candidate.year})` : ''}</h2>
+            <div className="candidate-copy"><h2>{candidate.title}{candidate.year ? ` (${candidate.year})` : ''}</h2>
                 <p className="caption">TMDB {candidate.id} · {candidate.kind === 'series' ? l('Series', 'Série') : l('Movie', 'Film')}</p>
                 {candidate.overview && <p className="muted">{candidate.overview}</p>}
             </div>

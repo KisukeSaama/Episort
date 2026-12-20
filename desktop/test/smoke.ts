@@ -17,8 +17,12 @@ const media = path.join(root, 'workspace')
 const input = 'Incoming/Example.Show.S01E02.MKV'
 const ignored = 'Incoming/Unselected.S01E05.mp4'
 const destination = 'Example Show/Season 01/Example Show - S01E02 - Second Episode.MKV'
+const failureInput = 'Failure/Example.Show.S01E01.mkv'
+const failureDestination = 'Example Show/Season 01/Example Show - S01E01 - First Episode.mkv'
 let sftp: Awaited<ReturnType<typeof serverFixture>> | null = null
-const series = { id: 21, name: 'Example Show', first_air_date: '2020-01-01', poster_path: '/fixture-poster.png', seasons: [{ season_number: 1 }] }
+const series = { id: 21, name: 'Example Show', first_air_date: '2020-01-01', poster_path: '/fixture-poster.png',
+    overview: 'The series follows two friends as they explore a new city and learn the stories behind the places they visit. '.repeat(3),
+    seasons: [{ season_number: 1 }] }
 const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1')
     if (request.headers['x-janus-application-id'] !== 'fixture-app' || request.headers['x-janus-api-key'] !== 'fixture-key') {
@@ -89,6 +93,7 @@ try {
     await mkdir(path.join(media, 'Separate'))
     await mkdir(path.join(media, 'Cancel'))
     await mkdir(path.join(media, 'Sequence'))
+    await mkdir(path.join(media, 'Failure'))
     await writeFile(path.join(media, input), 'media fixture')
     await writeFile(path.join(media, ignored), 'unselected fixture')
     await writeFile(path.join(media, 'Separate', 'Other.Show.S02E03.mkv'), 'other folder fixture')
@@ -97,6 +102,7 @@ try {
         await writeFile(path.join(media, 'Sequence', `Example.Show.S01E0${number}.mkv`), 'sequence fixture')
     }
     await writeFile(path.join(media, 'Sequence', 'Unselected.S01E07.mkv'), 'other group')
+    await writeFile(path.join(media, failureInput), 'original file')
     if (process.env.EPISORT_SMOKE_REMOTE === '1') sftp = await serverFixture(media)
     const workspaceSettings = sftp ? [
         'workspace.kind=sftp',
@@ -151,6 +157,19 @@ try {
         assert.equal(await page.locator('.table-row').count(), 1)
         assert.equal(await page.getByRole('columnheader').count(), 15)
         await page.locator('.table-row').getByText('Example Show - S01E02 - Second Episode.MKV', { exact: true }).waitFor()
+        const columnHandle = page.getByRole('separator', { name: 'Resize Current name', exact: true })
+        const header = page.getByRole('columnheader', { name: 'Current name', exact: true })
+        const cell = page.locator('.table-row').getByRole('cell').nth(1)
+        const handle = (await columnHandle.boundingBox())!
+        const originalWidth = (await header.boundingBox())!.width
+        await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+        await page.mouse.down()
+        await page.mouse.move(handle.x + handle.width / 2 + 60, handle.y + handle.height / 2, { steps: 4 })
+        await page.mouse.up()
+        assert.equal((await header.boundingBox())!.width, originalWidth + 60)
+        assert.equal((await cell.boundingBox())!.width, originalWidth + 60)
+        await columnHandle.press('ArrowLeft')
+        assert.equal((await header.boundingBox())!.width, originalWidth + 48)
         await page.locator('.scan-filters').getByRole('button', { name: 'TMDB', exact: true }).click()
         assert.equal(await page.locator('.table-row').count(), 1)
         await page.locator('.scan-filters').getByRole('button', { name: 'To process', exact: true }).click()
@@ -160,10 +179,30 @@ try {
             const poster = document.querySelector<HTMLImageElement>('.tmdb-detail-poster')
             return !!poster?.naturalWidth
         })
+        const originalViewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+        await page.setViewportSize({ width: 720, height: 560 })
+        assert(await page.locator('.top-actions').getByRole('button', { name: 'Reanalyze' }).isVisible())
+        assert(await page.locator('main').evaluate(main => main.scrollWidth <= main.clientWidth))
+        assert(await page.getByRole('table').evaluate(table => table.scrollWidth > table.clientWidth))
         await page.locator('.detail-panel').getByRole('button', { name: 'Search', exact: true }).click()
-        await page.getByRole('dialog', { name: 'Choose a TMDB identity' }).getByRole('heading', { name: /Example Show/u }).waitFor()
-        await page.getByRole('dialog', { name: 'Choose a TMDB identity' }).getByRole('button', { name: 'Select', exact: true }).click()
-        await page.getByRole('dialog', { name: 'Choose a TMDB identity' }).waitFor({ state: 'hidden' })
+        const identityDialog = page.getByRole('dialog', { name: 'Choose a TMDB identity' })
+        await identityDialog.getByRole('heading', { name: /Example Show/u }).waitFor()
+        const selectCandidate = identityDialog.getByRole('button', { name: 'Select', exact: true })
+        for (const width of [720, 500]) {
+            await page.setViewportSize({ width, height: 560 })
+            assert(await identityDialog.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth))
+            const textLines = await selectCandidate.evaluate(button => {
+                const range = document.createRange()
+                range.selectNodeContents(button)
+                return range.getClientRects().length
+            })
+            assert.equal(textLines, 1)
+        }
+        const narrowScreenshot = process.env.EPISORT_NARROW_SCREENSHOT
+        if (narrowScreenshot) await page.screenshot({ path: narrowScreenshot })
+        await selectCandidate.click()
+        await identityDialog.waitFor({ state: 'hidden' })
+        await page.setViewportSize(originalViewport)
         const fileMenu = page.locator('.top-bar .menu summary').first()
         await fileMenu.click()
         await page.locator('.top-bar .menu summary').filter({ hasText: /^Analysis$/u }).click()
@@ -183,22 +222,50 @@ try {
         const screenshot = process.env.EPISORT_SCREENSHOT
         if (screenshot) await page.screenshot({ path: screenshot })
         await page.getByRole('button', { name: 'Validate and execute', exact: true }).click()
-        await page.getByText('Execution complete', { exact: true }).waitFor()
+        const execution = page.locator('.execution-result')
+        await execution.getByRole('heading', { name: 'Plan applied', exact: true }).waitFor()
+        await execution.getByText('Operations completed: 1 / 1.', { exact: true }).waitFor()
+        await page.getByRole('table', { name: 'Scan results' }).waitFor()
+        await page.getByText('No files remain in this scan', { exact: true }).waitFor()
+        assert.equal((await header.boundingBox())!.width, originalWidth + 48)
+        assert(await page.locator('.top-actions').getByRole('button', { name: 'Review plan' }).isDisabled())
+        await page.waitForFunction(async () => !(await window.episort.workspace()).inputSelected)
+        assert(await page.locator('.top-actions').getByRole('button', { name: 'Reanalyze' }).isDisabled())
         assert.equal(await readFile(path.join(media, destination), 'utf8'), 'media fixture')
         assert.equal(await readFile(path.join(media, ignored), 'utf8'), 'unselected fixture')
-        await page.getByRole('button', { name: 'History', exact: true }).click()
-        await page.getByRole('button', { name: 'Execution completed', exact: true }).click()
+        const resultScreenshot = process.env.EPISORT_RESULT_SCREENSHOT
+        if (resultScreenshot) await page.screenshot({ path: resultScreenshot })
+        await execution.getByRole('button', { name: 'View in history', exact: true }).click()
+        await page.getByRole('row', { selected: true }).getByRole('button', { name: 'Execution completed', exact: true }).waitFor()
         await page.getByRole('button', { name: 'Restore selected plan', exact: true }).filter({ visible: true }).first().click()
         await page.getByRole('heading', { name: 'Restore files', exact: true }).waitFor()
         await page.getByRole('button', { name: 'Restore', exact: true }).click()
         await page.getByRole('button', { name: 'Plan restored', exact: true }).waitFor()
         assert.equal(await readFile(path.join(media, input), 'utf8'), 'media fixture')
         await page.locator('.sidebar').getByRole('button', { name: 'Scan', exact: true }).click()
+        await page.locator('.workspace-chip').click()
+        await page.getByRole('dialog', { name: 'Choose a folder' }).getByRole('button', { name: /^Failure ›$/u }).click()
+        await page.getByRole('button', { name: 'Select folder', exact: true }).click()
+        const topActions = page.locator('.top-actions')
+        await page.locator('.table-row').getByText('Example Show - S01E01 - First Episode.mkv', { exact: true }).waitFor()
+        await topActions.getByRole('button', { name: 'Review plan' }).click()
+        await page.getByText('Exact operation plan', { exact: true }).waitFor()
+        await mkdir(path.join(media, 'Example Show', 'Season 01'), { recursive: true })
+        await writeFile(path.join(media, failureDestination), 'file added after review')
+        await page.getByRole('button', { name: 'Validate and execute', exact: true }).click()
+        await execution.getByRole('heading', { name: 'Execution stopped', exact: true }).waitFor()
+        await execution.getByText(/^Operations completed: 0 \/ [12]\.$/u).waitFor()
+        await page.locator('.table-row').getByText('Example.Show.S01E01.mkv', { exact: true }).waitFor()
+        assert.equal(await readFile(path.join(media, failureInput), 'utf8'), 'original file')
+        assert.equal(await readFile(path.join(media, failureDestination), 'utf8'), 'file added after review')
+        await rm(path.join(media, failureDestination))
         if (sftp || nativePicker) {
             if (nativePicker) await queueNativeSelection(path.join(media, ignored))
             await fileMenu.click()
             await page.getByRole('button', { name: 'Load files', exact: true }).click()
             if (sftp) {
+                await page.getByRole('dialog', { name: 'Choose media files' }).getByRole('button', { name: /Parent/u }).click()
+                await page.getByRole('dialog', { name: 'Choose media files' }).getByRole('button', { name: /^Incoming ›$/u }).click()
                 await page.getByRole('checkbox', { name: 'Unselected.S01E05.mp4', exact: true }).check()
                 await page.getByRole('button', { name: 'Select files (1)', exact: true }).click()
             }

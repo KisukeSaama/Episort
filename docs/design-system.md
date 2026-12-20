@@ -28,7 +28,7 @@ Instrument Sans is bundled at 400, 500, 600 and 700. Use 10 px at 600 for captio
 
 ## 3. Layout
 
-`.app-shell` uses a full-width 59 px top bar, a left sidebar and a scrolling content area. The sidebar is 230 px at desktop widths, then 180 px and 130 px at the stylesheet breakpoints. The workspace button and run controls remain in the top bar. Window controls belong to the native title-bar overlay. On narrower windows, detailed rows stack below the main table.
+`.app-shell` uses a full-width top bar, a left sidebar and a scrolling content area. The top bar is at least 59 px tall and places run controls on a second row at narrower widths. Window controls belong to the native title-bar overlay. Details stack below the table at narrower widths and plan operations stack their source, destination and action.
 
 ## 4. Components
 
@@ -39,13 +39,14 @@ Instrument Sans is bundled at 400, 500, 600 and 700. Use 10 px at 600 for captio
 | `.section-heading`, `.banner`, `.steps` | Section captions, safety or status messages and the current workflow step. |
 | `.metrics`, `.card`, `.widget` | Translucent panels. A metric has a caption and a value. A widget groups related controls and information. |
 | `.button`, `.button.primary`, `.chip` | Secondary controls, the primary action and pressed filter states. Use visible keyboard focus. |
-| `.table-frame`, `.table-header`, `.table-row` | Fixed column header and virtualized rows. Keep original names, groups and the detected pattern visible. |
+| `.table-frame`, `.table-header`, `.table-row`, `.column-resizer` | Shared column widths keep the fixed header and virtualized rows aligned. Drag a header edge or use its left and right arrow keys to resize. Double-click the edge or press Home to restore its default. Widths are kept for the current app session. |
 | `.horizontal-scan`, `.tmdb-detail-card` | Preserve all scan columns with horizontal scrolling. The detail card shows the real candidate poster and metadata. |
-| `.scan-metrics`, `.scan-filters`, `.history-grid` | Keep scan metrics in a wrapping grid, the filter rows separate, and the history table aligned with its selected event details. |
+| `.scan-metrics`, `.scan-filters` | Keep scan metrics in a wrapping grid and the filter rows separate. |
+| `.execution-result` | Return to the scan table with a visible result and the exact number of completed operations. Keep unfinished rows and link to the corresponding history entry. Use the existing success and error tokens. |
 | `.loading-dialog`, `.episort-progress` | In-window loading overlay with a single progress bar. Use indeterminate motion for inventory and real counts for TMDB. Honor reduced motion. |
 | `.detail-panel`, `.field`, `.settings-section` | Editable properties with labels and inline status. Keep paths wrap-safe. |
 | `.dialog`, `.dialog-body`, `.actions` | Browser modal with a heading and explicit actions. Support Escape and restore focus through the modal lifecycle. |
-| `.folder-list`, `.group-row`, `.candidate` | Bounded folder picker, group-level identity review and TMDB search results. |
+| `.folder-list`, `.group-row`, `.candidate` | Bounded folder picker, group-level identity review and TMDB search results. Let candidate descriptions wrap. Reserve the width of the actions and move them below the description on small dialogs. |
 | `.plan-row` | Independently wrapping source and destination paths. Render conflict resolution controls beside the conflict and allow expanding the exact contents of a planned folder rename. |
 
 The CSS honors `prefers-reduced-motion`. Keep scan progress updates coalesced and virtual rows windowed. Check dark and light mode, keyboard focus, a narrow window, a long path and a large inventory when changing the shell.
