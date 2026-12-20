@@ -361,7 +361,7 @@ function createWindow(): BrowserWindow {
     const colors = chrome(nativeTheme.shouldUseDarkColors)
     const window = new BrowserWindow({
         width: 1280, height: 800, minWidth: 720, minHeight: 520, ...(visible && saved ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height } : {}),
-        show: false, autoHideMenuBar: true, backgroundColor: colors.canvas,
+        show: false, fullscreenable: false, autoHideMenuBar: true, backgroundColor: colors.canvas,
         titleBarStyle: 'hidden', titleBarOverlay: colors.overlay,
         webPreferences: {
             preload: path.resolve(here, '../preload/index.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false,

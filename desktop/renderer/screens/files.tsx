@@ -328,3 +328,4 @@ function BulkBar({ locale, hidden }: { locale: Locale; hidden: number }) {
         <Button size="sm" variant="ghost" icon={X} className="bulk-close" aria-label={t('bulk.clear')} title={`${t('bulk.clear')} (Esc)`} onClick={() => actions.setChecked(new Set())} />
     </div>
 }
+

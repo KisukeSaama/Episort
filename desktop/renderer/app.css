@@ -192,6 +192,8 @@ kbd { font: var(--type-badge); line-height: 16px; color: var(--text-subtle); bor
 .mnemonic { text-decoration: none; }
 .show-mnemonics .mnemonic { text-decoration: underline; text-underline-offset: 2px; }
 .menubar-panel { min-width: 260px; z-index: 50; }
+.menubar-panel:focus { outline: none; }
+.menubar-item:focus { background: var(--surface-muted); outline: none; }
 .menubar-item { padding: var(--s1) var(--s2) var(--s1) var(--s3); min-height: var(--control-sm); }
 .menubar-item .menu-label { flex: 1; font-weight: 400; }
 .menubar-item kbd { border: 0; padding: 0; color: var(--text-subtle); font: var(--type-caption); }

@@ -3,6 +3,7 @@ name: Desktop builds
 on:
   workflow_dispatch:
   pull_request:
+    branches: [main, develop]
   push:
     branches: ['release/**']
     tags: ['v*']

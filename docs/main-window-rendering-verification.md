@@ -43,14 +43,12 @@ cannot be covered by the OS-decision unit test alone:
   and half-screen placement still work, then drag away to restore.
 - Resize from every edge and corner and confirm the 1180 × 760 minimum is still
   enforced.
-- Enter and leave full screen, confirming square corners in full screen and
-  rounded corners after restoration.
 - Confirm the dark content theme remains active and the DWM immersive dark-mode
   attribute is still enabled.
 
 The maximize button, double-click maximize/restore, left-edge snap, restored
 rounding, maximized square corners, and dark-mode preservation were exercised in
-the verification run. Edge/corner resizing, right-edge snap, and full screen
+the verification run. Edge/corner resizing and right-edge snap
 remain explicit pre-merge checks on a physical Windows desktop.
 
 On Linux, start Episort and repeat drag, double-click, resize, maximize, and snap

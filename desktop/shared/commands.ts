@@ -9,7 +9,7 @@ export type MenuId = 'file' | 'edit' | 'view' | 'sort' | 'help'
 export type CommandId =
     | 'file.addFolders' | 'file.addFiles' | 'file.chooseDestination' | 'file.connectServer' | 'file.reanalyse' | 'file.quit'
     | 'edit.undoAnswer' | 'edit.cut' | 'edit.copy' | 'edit.paste' | 'edit.selectAll' | 'edit.find'
-    | 'view.sort' | 'view.history' | 'view.settings' | 'view.sidebar' | 'view.files' | 'view.zoomIn' | 'view.zoomOut' | 'view.zoomReset' | 'view.fullscreen'
+    | 'view.sort' | 'view.history' | 'view.settings' | 'view.sidebar' | 'view.files' | 'view.zoomIn' | 'view.zoomOut' | 'view.zoomReset'
     | 'sort.modeSeries' | 'sort.modeMovies' | 'sort.validate' | 'sort.run' | 'sort.restoreLast'
     | 'help.shortcuts' | 'help.docs' | 'help.issue' | 'help.notes' | 'help.logs' | 'help.updates' | 'help.about'
 
@@ -67,7 +67,6 @@ export const commands: readonly Command[] = [
     { id: 'view.zoomIn', menu: 'view', label: { en: 'Zoom in', fr: 'Zoom avant' }, keys: ['Ctrl+=', 'Ctrl++'], group: true },
     { id: 'view.zoomOut', menu: 'view', label: { en: 'Zoom out', fr: 'Zoom arrière' }, keys: ['Ctrl+-'] },
     { id: 'view.zoomReset', menu: 'view', label: { en: 'Actual size', fr: 'Taille réelle' }, keys: ['Ctrl+0'] },
-    { id: 'view.fullscreen', menu: 'view', label: { en: 'Full screen', fr: 'Plein écran' }, keys: ['F11'], group: true },
 
     { id: 'sort.modeSeries', menu: 'sort', label: { en: 'Series mode', fr: 'Mode Séries' }, keys: ['Ctrl+1'],
         unavailable: { en: 'Unavailable during an analysis or a sort.', fr: 'Indisponible pendant une analyse ou un tri.' } },

@@ -103,10 +103,6 @@ const run: Partial<Record<CommandId, () => void>> = {
     'view.zoomIn': () => zoom(1),
     'view.zoomOut': () => zoom(-1),
     'view.zoomReset': () => zoom(0),
-    'view.fullscreen': () => {
-        if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
-        else void document.documentElement.requestFullscreen().catch(() => {})
-    },
     'sort.modeSeries': () => actions.setMode('series'),
     'sort.modeMovies': () => actions.setMode('movies'),
     // A restore always opens its plan first: nothing moves before the user confirms it there.
