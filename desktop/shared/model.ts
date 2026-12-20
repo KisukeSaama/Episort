@@ -89,6 +89,8 @@ export interface WorkspaceState {
     connected: boolean
     connecting: boolean
     inputs: number
+    inputSelected: boolean
+    linkRevision: number
     total: number | null
     available: number | null
 }
@@ -101,12 +103,24 @@ export interface DirectoryEntry {
 export interface ScanProgress {
     directories: number
     files: number
+    matching?: { done: number; total: number }
+}
+
+export interface ScanMatch {
+    group: string
+    candidate: Candidate | null
+    candidates: Candidate[]
+    automatic: boolean
+    confidence: number | null
+    details: SeriesDetails | null
+    error: string | null
 }
 
 export interface ScanResult {
     id: string
     rows: MediaRow[]
     warnings: string[]
+    matches?: ScanMatch[]
 }
 
 export interface ReviewResult {
@@ -144,6 +158,8 @@ export interface RunEntry {
     error: string | null
     summary?: string
     metrics?: Record<string, string>
+    subject?: string
+    category?: 'success' | 'warning' | 'conflict' | 'failed' | 'ignored'
 }
 
 export interface DesktopApi {
@@ -158,8 +174,10 @@ export interface DesktopApi {
     remoteRoot(path: string): Promise<Preferences>
     folders(path: string): Promise<DirectoryEntry[]>
     mediaFiles(path: string): Promise<DirectoryEntry[]>
+    chooseLocalInputs(files: boolean): Promise<string[]>
     selectFolder(path: string): Promise<WorkspaceState>
     selectInputs(paths: string[], add: boolean): Promise<WorkspaceState>
+    clearInputs(): Promise<WorkspaceState>
     scan(): Promise<string>
     cancelScan(): Promise<void>
     fileTags(path: string): Promise<ReleaseTag[]>
@@ -176,6 +194,9 @@ export interface DesktopApi {
     resumePlan(run: string): Promise<Plan>
     rollback(plan: string): Promise<RunEntry>
     reveal(path: string): Promise<void>
+    openVideo(path: string): Promise<void>
+    copyMediaPath(path: string): Promise<void>
+    quit(): Promise<void>
     openTmdb(kind: Candidate['kind'], id: number): Promise<void>
     onScanProgress(callback: (progress: ScanProgress) => void): () => void
     onWorkspace(callback: (error: string | null) => void): () => void

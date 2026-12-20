@@ -22,6 +22,7 @@ export type Localize = (en: string, fr: string) => string
 
 const messages: Record<string, readonly [string, string]> = {
     WORKSPACE_UNAVAILABLE: ['Choose an available workspace.', 'Choisissez un espace de travail accessible.'],
+    INPUT_FOLDER_REQUIRED: ['Load a folder or some files from the workspace.', 'Chargez un dossier ou des fichiers depuis l’espace de travail.'],
     FOLDER_UNAVAILABLE: ['The folder is unavailable.', 'Le dossier est inaccessible.'],
     LINK_INVALID: ['The Episort link is invalid.', 'Le lien Episort est invalide.'],
     LINK_SELECTION_UNAVAILABLE: ['A file named in the link is unavailable.', 'Un fichier indiqué dans le lien est inaccessible.'],

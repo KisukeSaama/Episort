@@ -1,4 +1,4 @@
-import type { Pattern } from '../shared/model.ts'
+import type { MediaRow, Pattern } from '../shared/model.ts'
 import { maskTags, releaseTags } from './release-tags.ts'
 
 export const videoExtension = /\.(?:avi|mp4|mkv)$/iu
@@ -19,6 +19,12 @@ const formats = [
 
 export function keyFor(title: string): string {
     return title.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+}
+
+export function groupFor(row: Pick<MediaRow, 'kind' | 'title' | 'year' | 'path'>): string {
+    const title = keyFor(row.title)
+    return title ? JSON.stringify([row.kind, title, row.kind === 'movie' ? row.year : null])
+        : JSON.stringify([row.kind, row.path])
 }
 
 function clean(value: string): string {

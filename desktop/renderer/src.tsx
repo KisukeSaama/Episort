@@ -1,10 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { GroupChoice, MediaRow, Plan, Preferences, ReviewResult, RunEntry, ScanProgress, ScanResult, WorkspaceState } from '../shared/model.ts'
-import { Button, Empty, FolderPicker, Modal, bytes } from './components.tsx'
+import type { GroupChoice, MediaRow, Plan, Preferences, ReviewResult, RunEntry, ScanProgress, ScanResult, SeriesDetails, WorkspaceState } from '../shared/model.ts'
+import { Button, FolderPicker, Modal, ProgressBar, bytes } from './components.tsx'
 import { errorMessage, translator } from './i18n.ts'
 import type { Localize } from './i18n.ts'
 import { ScanTable } from './scan.tsx'
+import { WorkspaceTree } from './workspace-tree.tsx'
+import { HistoryTable } from './history.tsx'
+import { groupFor } from '../domain/filename.ts'
 import { ExactPlan, Execution, IdentityReview } from './review.tsx'
 import logo from '../../assets/branding/episort-logo.png'
 import metadata from '../../package.json'
@@ -14,7 +17,8 @@ const api = window.episort
 const SettingsPane = lazy(() => import('./settings.tsx').then(module => ({ default: module.SettingsPane })))
 type Page = 'scan' | 'history' | 'settings'
 type Phase = 'scan' | 'identities' | 'plan' | 'execution'
-const fallback: WorkspaceState = { root: null, selected: '', connected: false, connecting: false, inputs: 0, total: null, available: null }
+type SourcePicker = 'folder' | 'files' | 'add-folder' | 'add-files'
+const fallback: WorkspaceState = { root: null, selected: '', connected: false, connecting: false, inputs: 0, inputSelected: false, linkRevision: 0, total: null, available: null }
 
 function App() {
     const [preferences, setPreferences] = useState<Preferences | null>(null)
@@ -27,11 +31,11 @@ function App() {
     const [selected, setSelected] = useState<string | null>(null)
     const [review, setReview] = useState<ReviewResult | null>(null)
     const [choices, setChoices] = useState(new Map<string, GroupChoice>())
+    const [matchDetails, setMatchDetails] = useState(new Map<string, SeriesDetails>())
     const [plan, setPlan] = useState<Plan | null>(null)
     const [omitted, setOmitted] = useState<string[]>([])
     const [run, setRun] = useState<RunEntry | null>(null)
     const [history, setHistory] = useState<RunEntry[]>([])
-    const [historyQuery, setHistoryQuery] = useState('')
     const [clearHistory, setClearHistory] = useState(false)
     const [undo, setUndo] = useState<Plan | null>(null)
     const [resume, setResume] = useState<Plan | null>(null)
@@ -39,7 +43,8 @@ function App() {
     const [scanning, setScanning] = useState(false)
     const [notice, setNotice] = useState<unknown>(null)
     const [progress, setProgress] = useState<ScanProgress | null>(null)
-    const [picker, setPicker] = useState<'folder' | 'files' | 'add-folder' | 'add-files' | null>(null)
+    const seenLink = useRef(0)
+    const [picker, setPicker] = useState<SourcePicker | null>(null)
     const [about, setAbout] = useState(false)
     const [dismissedSetup, setDismissedSetup] = useState(false)
     const language = preferences?.language ?? 'en'
@@ -47,6 +52,7 @@ function App() {
     const l: Localize = useCallback((en, fr) => language === 'fr' ? fr : en, [language])
     const reset = useCallback(() => {
         setScan(null); setRows([]); setSelected(null); setReview(null); setChoices(new Map())
+        setMatchDetails(new Map())
         edits.current.clear()
         setPlan(null); setOmitted([]); setRun(null); setUndo(null); setResume(null); setPhase('scan')
     }, [])
@@ -84,12 +90,31 @@ function App() {
         try { await action() } catch (error) { setNotice(error) } finally { setBusy(false) }
     }
     async function startScan() {
+        setPage('scan')
         reset(); setScanning(true); setProgress(null)
         await act(async () => {
             const result = JSON.parse(await api.scan()) as ScanResult
             setScan(result); setRows(result.rows)
+            setSelected(result.rows.find(row => !row.ignored)?.path ?? null)
+            const resolved = (result.matches ?? []).filter(match => match.automatic && match.details)
+            setChoices(new Map(resolved.map(match => [match.group,
+                { group: match.group, identity: match.details!.identity, order: 'aired', episodeGroup: '' }])))
+            setMatchDetails(new Map(resolved.map(match => [match.group, match.details!])))
+            const failure = result.matches?.find(match => match.error)?.error
+            if (failure) setNotice(failure)
         })
         setScanning(false)
+    }
+    useEffect(() => {
+        if (!workspace.connected || !workspace.inputSelected || busy || workspace.linkRevision <= seenLink.current) return
+        seenLink.current = workspace.linkRevision
+        void startScan()
+    }, [workspace.linkRevision, workspace.connected, workspace.inputSelected, busy])
+    async function resetPreview() {
+        await act(async () => {
+            setWorkspace(await api.clearInputs())
+            reset()
+        })
     }
     const changeSettings = async (next?: Preferences) => {
         const current = await api.workspace()
@@ -99,29 +124,85 @@ function App() {
     }
     const confirmInput = async (directory: string) => {
         const current = picker === 'add-folder' ? await api.selectInputs([directory], true) : await api.selectFolder(directory)
-        reset(); setWorkspace(current); setPage('scan')
+        setWorkspace(current)
+        setPicker(null)
+        void startScan()
     }
-    const confirmFiles = useCallback(async (paths: string[]) => {
+    const confirmFiles = async (paths: string[]) => {
         const current = await api.selectInputs(paths, picker === 'add-files')
-        reset(); setWorkspace(current); setPage('scan')
-    }, [picker, reset])
-    const filePicker = useMemo(() => picker === 'files' || picker === 'add-files'
-        ? { load: api.mediaFiles, confirm: confirmFiles } : undefined, [picker, confirmFiles])
+        setWorkspace(current)
+        setPicker(null)
+        void startScan()
+    }
+    const filePicker = picker === 'files' || picker === 'add-files' ? { load: api.mediaFiles, confirm: confirmFiles } : undefined
+    async function openSourcePicker(mode: SourcePicker) {
+        if (preferences?.workspace !== 'local') { setPicker(mode); return }
+        let selected = false
+        await act(async () => {
+            const files = mode === 'files' || mode === 'add-files'
+            const paths = await api.chooseLocalInputs(files)
+            if (!paths.length) return
+            const next = mode === 'folder' ? await api.selectFolder(paths[0]!)
+                : await api.selectInputs(paths, mode.startsWith('add-'))
+            setWorkspace(next)
+            selected = true
+        })
+        if (selected) await startScan()
+    }
     function updateRow(path: string, patch: Partial<MediaRow>) {
-        const original = rows.find(item => item.path === path)
-        if (!original) return
-        const update = { ...original, ...patch }
-        edits.current.set(path, update)
-        setRows(current => current.map(item => item.path === path ? update : item))
+        updateRows(new Map([[path, patch]]))
+    }
+    function updateRows(patches: Map<string, Partial<MediaRow>>) {
+        const updates = new Map<string, MediaRow>()
+        for (const row of rows) {
+            const patch = patches.get(row.path)
+            if (!patch) continue
+            const original = edits.current.get(row.path) ?? row
+            const update = { ...original, ...patch }
+            update.group = groupFor(update)
+            if (update.group !== original.group && patch.manualEpisode === undefined) update.manualEpisode = 0
+            updates.set(update.path, update)
+            edits.current.set(update.path, update)
+        }
+        setRows(current => current.map(row => updates.get(row.path) ?? row))
+        setPlan(null)
+    }
+    function resetManualEpisodes(group: string) {
+        const patches = new Map<string, Partial<MediaRow>>()
+        for (const row of rows) {
+            if (row.group === group && row.manualEpisode) patches.set(row.path, { manualEpisode: 0 })
+        }
+        if (patches.size) updateRows(patches)
+    }
+    function selectMatch(choice: GroupChoice, details: SeriesDetails) {
+        const current = choices.get(choice.group)
+        if (current?.identity.id !== choice.identity.id || current.identity.kind !== choice.identity.kind
+            || current.episodeGroup !== choice.episodeGroup) resetManualEpisodes(choice.group)
+        setChoices(current => new Map(current).set(choice.group, choice))
+        setMatchDetails(current => new Map(current).set(choice.group, details))
+        setPlan(null)
+    }
+    function clearMatch(group: string) {
+        resetManualEpisodes(group)
+        setChoices(current => { const result = new Map(current); result.delete(group); return result })
+        setMatchDetails(current => { const result = new Map(current); result.delete(group); return result })
         setPlan(null)
     }
     async function approvePattern() {
         if (!scan) return
         await act(async () => {
             const validated = JSON.parse(await api.validatePattern(scan.id, JSON.stringify([...edits.current.values()]))) as ReviewResult
-            setReview(validated); setRows(validated.rows); setPhase('identities'); setOmitted([])
+            setReview(validated); setRows(validated.rows); setOmitted([])
             const groups = new Set(validated.rows.map(row => row.group))
-            setChoices(current => new Map([...current].filter(([group]) => groups.has(group))))
+            const applicable = new Map([...choices].filter(([group]) => groups.has(group)))
+            setChoices(applicable)
+            if (validated.rows.some(row => !row.ignored && !applicable.has(row.group))) {
+                setPhase('identities')
+                return
+            }
+            const operationPlan = await api.plan(validated.id, [...applicable.values()], [])
+            setPlan(operationPlan)
+            setPhase('plan')
         })
     }
     async function buildPlan(skipped = omitted) {
@@ -138,41 +219,78 @@ function App() {
             try { setRun(await api.execute(plan.id)) } catch (error) { setPhase('plan'); throw error }
         })
     }
+    useEffect(() => {
+        function shortcuts(event: KeyboardEvent) {
+            if (event.defaultPrevented || document.querySelector('dialog[open]') || busy) return
+            if (event.ctrlKey && event.code === 'KeyQ') {
+                event.preventDefault()
+                void api.quit().catch(setNotice)
+            } else if (event.ctrlKey && ['Digit1', 'Digit2', 'Digit3'].includes(event.code)) {
+                event.preventDefault()
+                setPage(event.code === 'Digit1' ? 'scan' : event.code === 'Digit2' ? 'history' : 'settings')
+            } else if (event.ctrlKey && event.code === 'KeyO' && workspace.connected) {
+                event.preventDefault()
+                void openSourcePicker(event.shiftKey ? 'files' : 'folder')
+            } else if (event.key === 'F5' && page === 'scan' && workspace.inputSelected) {
+                event.preventDefault()
+                void startScan()
+            } else if (event.ctrlKey && event.key === 'Enter' && page === 'scan' && scan && phase === 'scan') {
+                event.preventDefault()
+                void approvePattern()
+            }
+        }
+        document.addEventListener('keydown', shortcuts)
+        return () => document.removeEventListener('keydown', shortcuts)
+    })
     const steps = t('scan.workflow.steps').split('|')
-    const step = phase === 'execution' ? 4 : phase === 'plan' ? 3 : phase === 'identities' ? 2 : scan || scanning ? 1 : 0
+    const step = phase === 'execution' ? 4 : phase === 'plan' ? 3 : phase === 'identities' || progress?.matching && scanning ? 2 : scan ? 3 : scanning ? 1 : 0
     const nav = [
         { id: 'scan', glyph: '⌕', title: t('nav.scan') },
         { id: 'history', glyph: '↻', title: t('nav.history') },
         { id: 'settings', glyph: '⚙', title: t('settings.button') },
     ] as const
     const visibleWorkspace = workspace.inputs > 1 ? `${workspace.inputs} ${l('inputs', 'sources')}` : workspace.selected || workspace.root || t('workspace.chip.empty')
-    const historyLabel = (entry: RunEntry) => entry.summary === 'SCAN_COMPLETED' ? t('history.event.scanCompleted')
-        : entry.summary === 'SCAN_FAILED' ? t('history.event.scanFailed') : entry.summary ?? runStatus(entry.status, l)
-    const visibleHistory = page === 'history' ? history.filter(entry => {
-        const query = historyQuery.trim().toLowerCase()
-        return !query || (historyLabel(entry) + ' ' + entry.date).toLowerCase().includes(query)
-            || entry.operations.some(item => (item.source + ' ' + item.destination).toLowerCase().includes(query))
-    }) : []
+    const workflowBanner = <section className="banner">
+        <div className="steps">{steps.map((label, index) => <span key={label} aria-current={index === step ? 'step' : undefined}>
+            {index === 0 && step === 0 ? <button type="button" className="workflow-step" disabled={!workspace.connected || busy}
+                onClick={() => setPicker('folder')}><b>1</b>{label}</button> : <><b>{index + 1}</b>{label}</>}
+        </span>)}</div>
+        <p className="muted">{t('scan.safety.banner')}</p>
+    </section>
     return <div className="app-shell">
         <header className="top-bar">
-            <Menu title={l('File', 'Fichier')}><Button disabled={busy || !workspace.connected} onClick={() => setPicker('folder')}>{l('Choose input folder', 'Choisir le dossier d’entrée')}</Button>
-                <Button disabled={busy || !workspace.connected} onClick={() => setPicker('files')}>{l('Load files', 'Charger des fichiers')}</Button>
-                <Button disabled={busy || !workspace.connected} onClick={() => setPicker('add-folder')}>{l('Add folder', 'Ajouter un dossier')}</Button>
-                <Button disabled={busy || !workspace.connected} onClick={() => setPicker('add-files')}>{l('Add files', 'Ajouter des fichiers')}</Button>
-                <Button disabled={busy} onClick={() => setPage('settings')}>{t('settings.button')}</Button></Menu>
-            <Menu title={l('Analysis', 'Analyse')}><Button disabled={busy || !workspace.connected} onClick={() => void startScan()}>{l('Scan', 'Analyser')}</Button>
-                <Button disabled={busy || !scan || phase !== 'scan'} onClick={() => void approvePattern()}>{l('Validate pattern', 'Valider le motif')}</Button></Menu>
-            <Menu title={l('View', 'Affichage')}>{nav.map(item => <Button key={item.id} disabled={busy} onClick={() => setPage(item.id)}>{item.title}</Button>)}</Menu>
-            <Menu title={l('Help', 'Aide')}><Button onClick={() => setAbout(true)}>{l('About Episort', 'À propos d’Episort')}</Button></Menu>
+            <Menu title={t('menu.file')}>
+                <Button disabled={busy || !workspace.connected} onClick={() => void openSourcePicker('folder')}>{t('top.action.loadFolder')}</Button>
+                <Button disabled={busy || !workspace.connected} onClick={() => void openSourcePicker('files')}>{t('top.action.loadFiles')}</Button>
+                <hr />
+                <Button disabled={busy || !workspace.connected || !workspace.inputSelected} onClick={() => void openSourcePicker('add-folder')}>{t('top.action.addFolder')}</Button>
+                <Button disabled={busy || !workspace.connected || !workspace.inputSelected} onClick={() => void openSourcePicker('add-files')}>{t('top.action.addFiles')}</Button>
+                <hr />
+                <Button disabled={busy} onClick={() => void api.quit().catch(setNotice)}>{t('menu.quit')}</Button>
+            </Menu>
+            <Menu title={t('menu.analysis')}>
+                <Button disabled={busy || !workspace.inputSelected} onClick={() => void startScan()}>{t('top.action.reanalyze')}</Button>
+                <Button disabled={busy || !workspace.inputSelected} onClick={() => void resetPreview()}>{t('top.action.reset')}</Button>
+                <hr />
+                <Button disabled={busy || !scan || phase !== 'scan'} onClick={() => void approvePattern()}>{t('primary.action.reviewPlan')}</Button>
+            </Menu>
+            <Menu title={t('menu.view')}>{nav.map(item => <Button key={item.id} disabled={busy} onClick={() => setPage(item.id)}>{item.title}</Button>)}</Menu>
+            <Menu title={t('menu.help')}><Button onClick={() => setAbout(true)}>{t('menu.about')}</Button></Menu>
             <Button className="workspace-chip" title={visibleWorkspace} disabled={busy || !preferences} onClick={() => {
                 if (workspace.connected) setPicker('folder')
                 else setPage('settings')
             }}>{visibleWorkspace}</Button>
             <div className="top-actions">
-                <Button disabled={busy || !scan || page !== 'scan'} onClick={() => void startScan()}>{l('Rescan', 'Réanalyser')}</Button>
-                <Button disabled={busy || !scan || page !== 'scan'} onClick={reset}>{l('Reset', 'Réinitialiser')}</Button>
-                <Button primary disabled={busy || !workspace.connected || page !== 'scan'} onClick={() => void startScan()}>{l('Scan', 'Analyser')}</Button>
-                <Button disabled={busy || !plan || page !== 'scan' || phase === 'execution'} onClick={() => setPhase('plan')}>{l('View plan', 'Voir le plan')}</Button>
+                <Button disabled={busy || !workspace.inputSelected || page !== 'scan'} onClick={() => void startScan()}>{t('top.action.reanalyze')}</Button>
+                <Button disabled={busy || !workspace.inputSelected || page !== 'scan'} onClick={() => void resetPreview()}>{t('top.action.reset')}</Button>
+                {workspace.connected && page === 'scan' && <Menu title={t('top.action.load') + ' ▾'}>
+                    <Button disabled={busy} onClick={() => void openSourcePicker('folder')}>{t('top.action.loadFolder')}</Button>
+                    <Button disabled={busy} onClick={() => void openSourcePicker('files')}>{t('top.action.loadFiles')}</Button>
+                    <hr />
+                    <Button disabled={busy || !workspace.inputSelected} onClick={() => void openSourcePicker('add-folder')}>{t('top.action.addFolder')}</Button>
+                    <Button disabled={busy || !workspace.inputSelected} onClick={() => void openSourcePicker('add-files')}>{t('top.action.addFiles')}</Button>
+                </Menu>}
+                <Button primary disabled={busy || !scan || page !== 'scan' || phase !== 'scan'} onClick={() => void approvePattern()}>{t('primary.action.reviewPlan')}</Button>
             </div>
         </header>
         <aside className="sidebar">
@@ -182,6 +300,7 @@ function App() {
                 aria-current={page === item.id ? 'page' : undefined} disabled={busy} onClick={() => setPage(item.id)}>
                 <span aria-hidden="true">{item.glyph}</span><span>{item.title}</span>
             </button>)}</nav>
+            <WorkspaceTree key={JSON.stringify([workspace.root, preferences?.workspace, preferences?.remote?.host])} workspace={workspace} l={l} t={t} />
             <div className="storage">
                 <div className="section-heading">{l('Storage', 'Stockage')}</div>
                 {workspace.total && workspace.available !== null ? <>
@@ -194,31 +313,13 @@ function App() {
             <div className="screen">
                 {notice !== null && <p className="banner error" role="alert">{errorMessage(notice, l)}</p>}
                 {page === 'settings' && preferences && <Suspense fallback={<progress aria-label={t('settings.button')} />}>
-                    <SettingsPane preferences={preferences} workspace={workspace} change={changeSettings} localize={l} t={t} />
+                    <SettingsPane preferences={preferences} workspace={workspace} change={changeSettings} localize={l} t={t}
+                        loadInput={() => void openSourcePicker('folder')} />
                 </Suspense>}
                 {page === 'history' && <>
-                    <h1 className="section-heading">{t('history.heading')}</h1>
-                    <p className="banner">{t('history.banner')}</p>
-                    <div className="toolbar">
-                        <input type="search" aria-label={t('history.searchPlaceholder')} placeholder={t('history.searchPlaceholder')}
-                            value={historyQuery} onChange={event => setHistoryQuery(event.target.value)} />
-                        <Button disabled={busy || !history.length} onClick={() => setClearHistory(true)}>{t('history.clear.button')}</Button>
-                    </div>
-                    {!visibleHistory.length && <Empty title={history.length ? l('No matching runs', 'Aucune opération correspondante') : t('history.empty.title')}
-                        {...(!history.length ? { hint: t('history.empty.hint') } : {})} />}
-                    {visibleHistory.map(entry => <section key={entry.id} className="widget row-list">
-                        <h2>{new Date(entry.date).toLocaleString(language)}</h2>
-                        <p>{entry.operations.length ? `${entry.completed.length} / ${entry.operations.length} · ` : ''}{historyLabel(entry)}</p>
-                        {entry.metrics && Object.entries(entry.metrics).map(([key, value]) => <p className="muted" key={key}>{key} · {value}</p>)}
-                        {entry.error && <p className="error">{errorMessage(entry.error, l)}</p>}
-                        <Button disabled={busy || !workspace.connected || entry.status === 'undone' || (!entry.completed.length && !entry.pending)
-                            || entry.operations.some(item => item.action === 'trash' || item.action === 'delete')}
-                            onClick={() => void act(async () => setUndo(await api.rollbackPlan(entry.id)))}>{t('history.rollback.button')}</Button>
-                        {entry.operations.length > 0 && ['failed', 'running'].includes(entry.status) && <Button disabled={busy || !workspace.connected}
-                            onClick={() => void act(async () => setResume(await api.resumePlan(entry.id)))}>{l('Review and resume', 'Vérifier et reprendre')}</Button>}
-                        <details><summary>{t('plan.dialog.title')}</summary>{entry.operations.map(operation =>
-                            <p key={operation.source} className="mono">{operation.source} → {operation.destination}</p>)}</details>
-                    </section>)}
+                    {!undo && !resume && <HistoryTable entries={history} connected={workspace.connected} busy={busy} language={language} l={l} t={t}
+                        clear={() => setClearHistory(true)} restore={id => void act(async () => setUndo(await api.rollbackPlan(id)))}
+                        resume={id => void act(async () => setResume(await api.resumePlan(id)))} />}
                     {undo && <ExactPlan plan={undo} root={workspace.root} rollback busy={busy} l={l} t={t} back={() => setUndo(null)}
                         omit={null} omitted={[]} approve={() => act(async () => {
                             const result = await api.rollback(undo.id)
@@ -231,38 +332,33 @@ function App() {
                     {run && <Execution run={run} l={l} />}
                 </>}
                 {page === 'scan' && <>
-                    <h1 className="section-heading">{t('scan.heading')}</h1>
-                    <section className="banner">
-                        <div className="steps">{steps.map((label, index) => <span key={label} aria-current={index === step ? 'step' : undefined}><b>{index + 1}</b>{label}</span>)}</div>
-                        <p className="muted">{t('scan.safety.banner')}</p>
-                    </section>
+                    {phase !== 'scan' && <><h1 className="section-heading">{t('scan.heading')}</h1>{workflowBanner}</>}
                     {workspace.connecting && <p className="banner" role="status">{l('Connecting to the saved server…', 'Connexion au serveur enregistré…')}</p>}
-                    {scanning && <div className="banner row-list" role="status">
-                        <h2>{l('Scanning files', 'Analyse des fichiers')}</h2>
-                        <progress aria-label={l('Scanning files', 'Analyse des fichiers')} />
-                        <p data-testid="scan-progress">{progress ? `${progress.files} ${l('files', 'fichiers')} · ${progress.directories} ${l('folders', 'dossiers')}` : '—'}</p>
-                        <Button onClick={() => void api.cancelScan().catch(setNotice)}>{l('Cancel scan', 'Annuler l’analyse')}</Button>
-                    </div>}
                     {phase === 'scan' && <>
                         <ScanTable scan={scan} rows={rows} selected={selected} select={setSelected} update={updateRow}
-                            choices={choices} remote={preferences?.workspace === 'sftp'} l={l} t={t} />
-                        <div className="actions end">
-                            <Button disabled={!workspace.connected || busy} onClick={() => setPicker('folder')}>{steps[0]}</Button>
-                            <Button primary disabled={busy || !rows.length || rows.every(row => row.ignored)}
-                                onClick={() => void approvePattern()}>{l('Validate pattern', 'Valider le motif')}</Button>
-                        </div>
+                            choices={choices} details={matchDetails} selectMatch={selectMatch} clearMatch={clearMatch} updateRows={updateRows}
+                            workflow={workflowBanner} remote={preferences?.workspace === 'sftp'} l={l} t={t} />
                         {!!rows.length && <p className="muted">{l('Review the groups, seasons, episodes and ignored files before validating.', 'Vérifiez les groupes, saisons, épisodes et fichiers ignorés avant de valider.')}</p>}
                     </>}
-                    {phase === 'identities' && review && <IdentityReview review={review} choices={choices} l={l} t={t} setChoices={setChoices}
+                    {phase === 'identities' && review && <IdentityReview review={review} choices={choices} l={l} t={t} setChoices={setChoices} knownDetails={matchDetails} onDetails={setMatchDetails}
                         buildPlan={buildPlan} busy={busy} edit={row => { setSelected(row?.path ?? null); setPhase('scan'); setPlan(null) }} />}
                     {phase === 'plan' && plan && <ExactPlan key={plan.id} plan={plan} root={workspace.root} rollback={false} busy={busy} l={l} t={t}
-                        approve={execute} back={() => { setPhase('identities'); setPlan(null) }} omitted={[]}
+                        approve={execute} back={() => { setPhase('scan'); setPlan(null) }} omitted={[]}
                         resolve={(source, resolution) => void act(async () => setPlan(await api.resolveConflict(plan.id, source, resolution)))}
                         omit={source => void buildPlan([...omitted, source])} />}
                     {phase === 'execution' && (run ? <Execution run={run} l={l} /> : <progress aria-label={l('Applying plan', 'Application du plan')} />)}
                 </>}
             </div>
         </main>
+        {scanning && <Modal title={t('loading.eyebrow')} className="loading-dialog" close={() => void api.cancelScan().catch(setNotice)}>
+            <p role="status">{t(progress?.matching ? 'loading.scan.tmdb' : 'loading.scan')}</p>
+            <ProgressBar label={t(progress?.matching ? 'loading.scan.tmdb' : 'loading.scan')}
+                {...(progress?.matching ? { value: progress.matching.done, max: progress.matching.total } : {})} />
+            <p data-testid="scan-progress" className="caption mono">{progress?.matching ? `${progress.matching.done} / ${progress.matching.total}`
+                : progress ? `${progress.files} ${l('files', 'fichiers')} · ${progress.directories} ${l('folders', 'dossiers')}` : '—'}</p>
+            <div className="actions"><Button onClick={() => void api.cancelScan().catch(setNotice)}>{t('loading.cancel')}</Button>
+                <span className="muted">{t('loading.cancel.hint')}</span></div>
+        </Modal>}
         {preferences && page === 'scan' && !workspace.connected && !workspace.connecting && !dismissedSetup && <Modal title={l('Setup required', 'Configuration requise')} close={() => setDismissedSetup(true)}>
             <p>{preferences.workspace === 'sftp' ? l('Connect the saved SFTP workspace.', 'Connectez l’espace de travail SFTP enregistré.') : t('settings.required.status')}</p>
             <div className="actions"><Button primary onClick={() => { setDismissedSetup(true); setPage('settings') }}>{l('Open settings', 'Ouvrir les paramètres')}</Button></div>
@@ -284,18 +380,23 @@ function App() {
 }
 
 function Menu({ title, children }: { title: string; children: React.ReactNode }) {
-    return <details className="menu" onClick={event => {
-        if (event.target instanceof HTMLButtonElement) event.currentTarget.open = false
+    const ref = useRef<HTMLDetailsElement>(null)
+    useEffect(() => {
+        const close = (event: PointerEvent) => {
+            if (ref.current?.open && !ref.current.contains(event.target as Node)) ref.current.open = false
+        }
+        document.addEventListener('pointerdown', close)
+        return () => document.removeEventListener('pointerdown', close)
+    }, [])
+    return <details name="episort-top-menu" ref={ref} className="menu" onClick={event => {
+        if ((event.target as HTMLElement).closest('button')) event.currentTarget.open = false
+    }} onKeyDown={event => {
+        if (event.key === 'Escape' && event.currentTarget.open) {
+            event.currentTarget.open = false
+            event.currentTarget.querySelector('summary')?.focus()
+            event.stopPropagation()
+        }
     }}><summary>{title}</summary><div className="widget">{children}</div></details>
-}
-
-function runStatus(status: RunEntry['status'], l: Localize): string {
-    switch (status) {
-        case 'running': return l('Interrupted', 'Interrompu')
-        case 'finished': return l('Completed', 'Terminé')
-        case 'failed': return l('Failed', 'Échec')
-        case 'undone': return l('Restored', 'Restauré')
-    }
 }
 
 createRoot(document.getElementById('root')!).render(<App />)

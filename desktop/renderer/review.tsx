@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { Dispatch, FormEvent, SetStateAction } from 'react'
 import type { Candidate, EpisodeGroup, GroupChoice, MediaRow, Plan, ReviewResult, RunEntry, SeriesDetails } from '../shared/model.ts'
-import { Button, Empty, Field, Modal, bytes } from './components.tsx'
+import { Button, Empty, Field, Modal, ProgressBar, bytes } from './components.tsx'
 import { errorMessage } from './i18n.ts'
 import type { Localize, Translate } from './i18n.ts'
 
@@ -15,27 +15,35 @@ interface Group {
     rows: MediaRow[]
 }
 
-export function CandidatePicker({ query: initial, kind, year, l, close, choose }: {
+export function CandidatePicker({ query: initial, kind, year, l, close, choose, seeded = [] }: {
     query: string; kind: 'movie' | 'series' | 'both'; year: number | null; l: Localize; close: () => void; choose: (candidate: Candidate) => void
+    seeded?: Candidate[]
 }) {
     const [query, setQuery] = useState(initial)
-    const [candidates, setCandidates] = useState<Candidate[]>([])
+    const [searchYear, setSearchYear] = useState(year?.toString() ?? '')
+    const [id, setId] = useState('')
+    const [candidates, setCandidates] = useState<Candidate[]>(seeded)
     const [error, setError] = useState<unknown>(null)
     const [busy, setBusy] = useState(false)
-    const [searched, setSearched] = useState(false)
-    async function search(value: string) {
+    const [searched, setSearched] = useState(seeded.length > 0)
+    async function search(value: string, selectedYear: number | null) {
         setBusy(true); setSearched(true); setError(null)
-        try { setCandidates(await api.search(value, kind, value === initial ? year : null)) } catch (cause) { setError(cause) }
+        try { setCandidates(await api.search(value, kind, selectedYear)) } catch (cause) { setError(cause) }
         finally { setBusy(false) }
     }
-    useEffect(() => { if (initial) void search(initial) }, [initial])
+    useEffect(() => { if (initial && !seeded.length) void search(initial, null) }, [initial])
     return <Modal title={l('Choose a TMDB identity', 'Choisir une identité TMDB')} close={close}>
-        <form onSubmit={(event: FormEvent) => { event.preventDefault(); void search(query) }}>
-            <input aria-label={l('Title or TMDB ID', 'Titre ou identifiant TMDB')} value={query} onChange={event => setQuery(event.target.value)} />
-            <Button type="submit" disabled={busy || !query.trim()}>{l('Search', 'Chercher')}</Button>
+        <form className="tmdb-search-fields" onSubmit={(event: FormEvent) => {
+            event.preventDefault()
+            void search(id.trim() || query, !id.trim() && /^\d{4}$/u.test(searchYear) ? Number(searchYear) : null)
+        }}>
+            <Field label={l('Title', 'Titre')}><input value={query} onChange={event => setQuery(event.target.value)} /></Field>
+            <Field label={l('Year', 'Année')}><input inputMode="numeric" maxLength={4} value={searchYear} onChange={event => setSearchYear(event.target.value)} /></Field>
+            <Field label="TMDB ID"><input value={id} onChange={event => setId(event.target.value)} /></Field>
+            <Button type="submit" disabled={busy || (!query.trim() && !id.trim()) || (!!searchYear && !/^\d{4}$/u.test(searchYear) && !id.trim())}>{l('Search', 'Chercher')}</Button>
         </form>
         {error !== null && <p className="error" role="alert">{errorMessage(error, l)}</p>}
-        {busy && <progress aria-label={l('Searching', 'Recherche')} />}
+        {busy && <ProgressBar label={l('Searching', 'Recherche')} />}
         {!busy && searched && !candidates.length && !error && <Empty title={l('No TMDB result', 'Aucun résultat TMDB')} />}
         <div className="row-list">{candidates.map(candidate => <div key={candidate.kind + candidate.id} className="widget candidate">
             {candidate.poster && <img src={candidate.poster} alt="" loading="lazy" />}
@@ -55,16 +63,15 @@ function episodeOrder(details: SeriesDetails | undefined, t: Translate): Episode
     return [{ id: '', name: t('scan.batch.tmdb.order.aired'), order: 'aired' }]
 }
 
-export function IdentityReview({ review, choices, l, t, setChoices, buildPlan, edit, busy }: {
+export function IdentityReview({ review, choices, knownDetails: details, onDetails: setDetails, l, t, setChoices, buildPlan, edit, busy }: {
     review: ReviewResult; choices: Map<string, GroupChoice>; l: Localize; t: Translate
+    knownDetails: Map<string, SeriesDetails>; onDetails: Dispatch<SetStateAction<Map<string, SeriesDetails>>>
     setChoices: (next: Map<string, GroupChoice>) => void
     buildPlan: () => Promise<void>; edit: (row?: MediaRow) => void; busy: boolean
 }) {
     const [picker, setPicker] = useState<Group | null>(null)
-    const [details, setDetails] = useState(new Map<string, SeriesDetails>())
     const [notice, setNotice] = useState<unknown>(null)
     const [running, setRunning] = useState(false)
-    const [progress, setProgress] = useState(0)
     const groups = useMemo(() => {
         const byId = new Map<string, Group>()
         for (const row of review.rows) {
@@ -86,31 +93,6 @@ export function IdentityReview({ review, choices, l, t, setChoices, buildPlan, e
             setDetails(current => new Map(current).set(group.id, detail))
         } catch (error) { setNotice(error) } finally { setRunning(false) }
     }
-    async function batch() {
-        setRunning(true); setNotice(null); setProgress(0)
-        const next = new Map(choices)
-        const metadata = new Map(details)
-        try {
-            for (const [index, group] of groups.entries()) {
-                if (group.title && !next.has(group.id)) {
-                    const kind = group.kind === 'series' || group.kind === 'movie' ? group.kind : 'both'
-                    const candidates = await api.search(group.title, kind, group.year)
-                    const normalized = (name: string) => name.normalize('NFD').replace(/\p{M}|[^\p{L}\p{N}]+/gu, '').toLowerCase()
-                    const exact = candidates.filter(item => (kind === 'both' || item.kind === kind)
-                        && [item.title, item.original].some(name => normalized(name) === normalized(group.title))
-                        && (!group.year || item.year === group.year))
-                    const match = exact[0]
-                    if (exact.length === 1 && match) {
-                        const detail = await api.details(match, 'aired', '')
-                        next.set(group.id, { group: group.id, identity: detail.identity, order: 'aired', episodeGroup: '' })
-                        metadata.set(group.id, detail)
-                    }
-                }
-                setProgress(index + 1)
-            }
-        } catch (error) { setNotice(error) }
-        finally { setChoices(next); setDetails(metadata); setRunning(false) }
-    }
     async function changeOrder(group: Group, choice: GroupChoice, id: string) {
         const order = episodeOrder(details.get(group.id), t).find(item => item.id === id)?.order
         if (!order) return
@@ -123,15 +105,16 @@ export function IdentityReview({ review, choices, l, t, setChoices, buildPlan, e
     }
     return <>
         <section className="banner">
-            <h2>{l('Review TMDB identities and episode order', 'Vérifier les identités TMDB et l’ordre des épisodes')}</h2>
-            <p className="muted">{l('Choose the identity for each group. Unmatched and ignored files are listed as exclusions in the exact plan.', 'Choisissez l’identité de chaque groupe. Le plan exact indiquera les fichiers ignorés ou sans correspondance.')}</p>
+            <h2>{t('scan.identities.title')}</h2>
+            <p className="muted">{t('scan.identities.message')}</p>
         </section>
         <div className="actions">
             <Button disabled={busy || running} onClick={() => edit()}>{l('Back to pattern', 'Revenir au motif')}</Button>
-            <Button disabled={busy || running || !groups.length} onClick={() => void batch()}>{l('Find TMDB matches', 'Rechercher les correspondances TMDB')}</Button>
-            <Button primary disabled={busy || running || !choices.size} onClick={() => void buildPlan()}>{l('Generate exact plan', 'Générer le plan exact')}</Button>
+            <Button primary disabled={busy || running || !choices.size || groups.some(group => !choices.has(group.id))}
+                onClick={() => void buildPlan()}>{t('scan.identities.confirm')}</Button>
         </div>
-        {running && <progress aria-label={l('TMDB matching', 'Correspondances TMDB')} {...(progress > 0 ? { max: groups.length, value: progress } : {})} />}
+        {running && <ProgressBar label={l('TMDB matching', 'Correspondances TMDB')} />}
+        {groups.some(group => !choices.has(group.id)) && <p className="muted">{t('scan.identities.unresolvedWarning')}</p>}
         {notice !== null && <p className="error" role="alert">{errorMessage(notice, l)}</p>}
         {groups.map(group => {
             const choice = choices.get(group.id)
@@ -143,10 +126,13 @@ export function IdentityReview({ review, choices, l, t, setChoices, buildPlan, e
                         <div className="row-list">{group.rows.map(row => <Button key={row.path} onClick={() => edit(row)}>{row.path}</Button>)}</div>
                     </details>
                 </div>
-                <div className="row-list"><span>{choice?.identity.title ?? '—'}</span>
+                <div className="row-list">
+                    {choice?.identity.poster && <img className="tmdb-detail-poster" src={choice.identity.poster} alt={choice.identity.title} />}
+                    <span>{choice?.identity.title ?? '—'}</span>
                     <div className="actions"><Button disabled={busy || running} onClick={() => setPicker(group)}>{l('Choose TMDB identity', 'Choisir une identité TMDB')}</Button>
                         <Button disabled={busy || running || !choice} onClick={() => {
                             const next = new Map(choices); next.delete(group.id); setChoices(next)
+                            setDetails(current => { const result = new Map(current); result.delete(group.id); return result })
                         }}>{l('Clear', 'Effacer')}</Button></div>
                 </div>
                 {choice?.identity.kind === 'series' && <Field label={t('scan.column.order')}>

@@ -2,13 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { MediaRow, ScanProgress, ScanResult } from '../shared/model.ts'
 import { joinRelative } from '../filesystem/workspace.ts'
 import type { Workspace } from '../filesystem/workspace.ts'
-import { filenameContext, keyFor, parseInFolder, videoExtension } from './filename.ts'
-
-export function groupFor(row: Pick<MediaRow, 'kind' | 'title' | 'year' | 'path'>): string {
-    const title = keyFor(row.title)
-    return title ? JSON.stringify([row.kind, title, row.kind === 'movie' ? row.year : null])
-        : JSON.stringify([row.kind, row.path])
-}
+import { filenameContext, groupFor, parseInFolder, videoExtension } from './filename.ts'
 
 export interface ScanSource {
     path: string

@@ -12,16 +12,24 @@ export function Field({ label, children }: { label: string; children: ReactNode 
     return <label className="field"><span className="caption">{label}</span>{children}</label>
 }
 
-export function Modal({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
+export function Modal({ title, children, close, className = '' }: { title: string; children: ReactNode; close: () => void; className?: string }) {
     const ref = useRef<HTMLDialogElement>(null)
     useEffect(() => {
         const dialog = ref.current
         dialog?.showModal()
         return () => { if (dialog?.open) dialog.close() }
     }, [])
-    return <dialog ref={ref} className="dialog" aria-label={title} onCancel={event => { event.preventDefault(); close() }}>
+    return <dialog ref={ref} className={`dialog ${className}`} aria-label={title} onCancel={event => { event.preventDefault(); close() }}>
         <div className="dialog-body"><h1>{title}</h1>{children}</div>
     </dialog>
+}
+
+export function ProgressBar({ label, value, max }: { label: string; value?: number; max?: number }) {
+    const percent = value !== undefined && max ? Math.min(100, Math.round(100 * value / max)) : undefined
+    return <div className={`episort-progress ${percent === undefined ? 'indeterminate' : 'determinate'}`}
+        role="progressbar" aria-label={label} aria-valuenow={percent}>
+        <span style={percent === undefined ? undefined : { width: `${percent}%` }} />
+    </div>
 }
 
 export function Empty({ title, hint }: { title: string; hint?: string }) {

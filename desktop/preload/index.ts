@@ -16,6 +16,8 @@ const api: DesktopApi = {
     chooseLocal: invoke('chooseLocal'), chooseKey: invoke('chooseKey'), connectRemote: invoke('connectRemote'),
     disconnectRemote: invoke('disconnectRemote'), remoteFolders: invoke('remoteFolders'), remoteRoot: invoke('remoteRoot'),
     folders: invoke('folders'), mediaFiles: invoke('mediaFiles'), selectFolder: invoke('selectFolder'), selectInputs: invoke('selectInputs'),
+    chooseLocalInputs: invoke('chooseLocalInputs'),
+    clearInputs: invoke('clearInputs'),
     scan: invoke('scan'), cancelScan: invoke('cancelScan'),
     fileTags: invoke('fileTags'),
     validatePattern: invoke('validatePattern'), search: invoke('search'), details: invoke('details'), gateway: invoke('gateway'),
@@ -24,6 +26,7 @@ const api: DesktopApi = {
     rollbackPlan: invoke('rollbackPlan'), resumePlan: invoke('resumePlan'), rollback: invoke('rollback'), reveal: invoke('reveal'), openTmdb: invoke('openTmdb'),
     onScanProgress: callback => listen('episort:scan-progress', callback),
     onWorkspace: callback => listen('episort:workspace-change', callback),
+    openVideo: invoke('openVideo'), copyMediaPath: invoke('copyMediaPath'), quit: invoke('quit'),
     onExecution: callback => listen('episort:execution-progress', callback),
 }
 contextBridge.exposeInMainWorld('episort', api)

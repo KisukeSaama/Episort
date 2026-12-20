@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Candidate, GroupChoice, MediaRow, Plan, ReviewResult, RunEntry, ScanResult, SeriesDetails } from '../shared/model.ts'
 import type { Workspace } from '../filesystem/workspace.ts'
 import type { Journal } from '../persistence/journal.ts'
-import { groupFor } from '../domain/scan.ts'
+import { groupFor } from '../domain/filename.ts'
 import { makePlan, resolveConflict } from '../domain/plan.ts'
 
 export class Workflow {
@@ -41,6 +41,7 @@ export class Workflow {
             if (input.absolute === null) row.absolute = null
             if (input.airDate === null) row.airDate = null
             if (input.manualEpisode && Number.isSafeInteger(input.manualEpisode) && input.manualEpisode > 0) row.manualEpisode = input.manualEpisode
+            else if (input.manualEpisode === 0) delete row.manualEpisode
             row.group = groupFor(row)
             return row
         })

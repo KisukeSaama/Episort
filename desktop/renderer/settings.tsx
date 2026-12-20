@@ -9,6 +9,7 @@ interface Props {
     preferences: Preferences
     workspace: WorkspaceState
     change: (next?: Preferences) => Promise<void>
+    loadInput: () => void
     localize: Localize
     t: Translate
 }
@@ -16,7 +17,7 @@ interface Props {
 const api = window.episort
 const emptyRemote: RemoteProfile = { host: '', port: 22, username: '', root: '/', auth: 'password', keyFile: '' }
 
-export function SettingsPane({ preferences, workspace, change, localize: l, t }: Props) {
+export function SettingsPane({ preferences, workspace, change, loadInput, localize: l, t }: Props) {
     const [profile, setProfile] = useState(preferences.remote ?? emptyRemote)
     const [secret, setSecret] = useState('')
     const [mode, setMode] = useState(preferences.workspace)
@@ -44,6 +45,7 @@ export function SettingsPane({ preferences, workspace, change, localize: l, t }:
             {mode === 'local' ? <div className="actions">
                 <span className="mono">{preferences.localRoot ?? '—'}</span>
                 <Button primary disabled={busy || workspace.connecting} onClick={() => void act(async () => change(await api.chooseLocal()))}>{l('Choose workspace', 'Choisir l’espace de travail')}</Button>
+                <Button disabled={busy || !workspace.connected || preferences.workspace !== 'local'} onClick={loadInput}>{t('top.action.loadFolder')}</Button>
             </div> : <>
                 <div className="field-row">
                     <Field label={l('Host', 'Hôte')}><input value={profile.host} onChange={event => patch('host', event.target.value)} /></Field>
@@ -67,6 +69,7 @@ export function SettingsPane({ preferences, workspace, change, localize: l, t }:
                     <Button primary disabled={busy || workspace.connecting || !profile.host || !profile.username || !profile.port || (profile.auth === 'key' && !profile.keyFile)}
                         onClick={() => void act(async () => { await change(await api.connectRemote(profile, secret)); setSecret('') })}>{l('Connect', 'Connecter')}</Button>
                     <Button disabled={!remoteConnected || busy} onClick={() => setBrowser(true)}>{l('Browse server', 'Parcourir le serveur')}</Button>
+                    <Button disabled={!remoteConnected || busy} onClick={loadInput}>{t('top.action.loadFolder')}</Button>
                     <Button disabled={!remoteConnected || busy} onClick={() => void act(async () => { await api.disconnectRemote(); await change() })}>{l('Disconnect', 'Déconnecter')}</Button>
                     <span className={remoteConnected ? 'success' : 'muted'}>{workspace.connecting ? l('Connecting…', 'Connexion…')
                         : remoteConnected ? l('Connected', 'Connecté') : l('Disconnected', 'Déconnecté')}</span>

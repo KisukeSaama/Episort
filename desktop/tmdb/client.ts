@@ -1,5 +1,5 @@
 import type { Candidate, Episode, EpisodeGroup, Order, SeriesDetails } from '../shared/model.ts'
-import { keyFor } from '../domain/filename.ts'
+import { cleanTmdbQuery, rankCandidates } from './relevance.ts'
 
 export interface JanusConfiguration {
     url: string
@@ -71,20 +71,21 @@ export class TmdbClient {
         if (Number.isFinite(until) && until > Date.now()) this.retryAt = until
     }
 
-    private async get(route: string, optional = false): Promise<JsonObject> {
+    private async get(route: string, optional = false, signal?: AbortSignal): Promise<JsonObject> {
         if (!this.config) throw new Error('JANUS_NOT_CONFIGURED')
         const { url, applicationId, callerKey } = this.config
         await this.schedule()
         try {
+            signal?.throwIfAborted()
             const retryIn = Math.ceil((this.retryAt - Date.now()) / 1000)
             if (retryIn > 0) throw new Error(`TMDB_HTTP_429 (${retryIn})`)
             let response: Response
             try {
                 response = await this.transport(url.replace(/\/+$/u, '') + '/gateway/tmdb-v3/' + route, {
                     headers: { 'X-Janus-Application-Id': applicationId, 'X-Janus-Api-Key': callerKey, Accept: 'application/json' },
-                    signal: AbortSignal.timeout(40_000), redirect: 'error',
+                    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(40_000)]) : AbortSignal.timeout(40_000), redirect: 'error',
                 })
-            } catch { throw new Error('JANUS_UNAVAILABLE') }
+            } catch { signal?.throwIfAborted(); throw new Error('JANUS_UNAVAILABLE') }
             this.recordQuota(response.headers)
             if (!response.ok) {
                 await response.body?.cancel().catch(() => {})
@@ -107,8 +108,8 @@ export class TmdbClient {
         return 'TMDB_CONNECTED'
     }
 
-    async search(query: string, kind: 'series' | 'movie' | 'both', year: number | null): Promise<Candidate[]> {
-        const title = query.trim()
+    async search(query: string, kind: 'series' | 'movie' | 'both', year: number | null, signal?: AbortSignal): Promise<Candidate[]> {
+        const title = cleanTmdbQuery(query)
         if (!title || title.length > 300 || !['series', 'movie', 'both'].includes(kind)) return []
         const kinds: Candidate['kind'][] = kind === 'both' ? ['series', 'movie'] : [kind]
         const response = await Promise.all(kinds.map(async type => {
@@ -117,30 +118,31 @@ export class TmdbClient {
                 ?? /^https?:\/\/(?:www\.)?themoviedb\.org\/(?:tv|movie)\/(\d+)/iu.exec(title)?.[1]
             const queryString = new URLSearchParams({ query: title, include_adult: 'false', language: 'en-US' })
             if (year && int(year) !== null) queryString.set(type === 'series' ? 'first_air_date_year' : 'primary_release_year', String(year))
-            const payload = id ? [await this.get(`${endpoint}/${id}?${language}`, true)]
-                : list((await this.get(`search/${endpoint}?${queryString}`)).results)
+            const payload = id ? [await this.get(`${endpoint}/${id}?${language}`, true, signal)]
+                : list((await this.get(`search/${endpoint}?${queryString}`, false, signal)).results)
             return payload.flatMap(item => {
                 const match = candidate(item, type)
                 return match ? [match] : []
             })
         }))
-        return response.flat().sort((a, b) => score(b, title, year) - score(a, title, year))
+        return rankCandidates(response.flat(), title, kind === 'both' ? 'unknown' : kind, year).map(item => item.candidate)
     }
 
-    async details(identity: Candidate, order: Order, selectedGroup: string): Promise<SeriesDetails> {
+    async details(identity: Candidate, order: Order, selectedGroup: string, signal?: AbortSignal): Promise<SeriesDetails> {
+        const get = (route: string, optional = false) => this.get(route, optional, signal)
         checkIdentity(identity)
         if (!orders.includes(order)) throw new Error('TMDB_ORDER_INVALID')
         const { id } = identity
         if (identity.kind === 'movie') {
-            const canonical = candidate(await this.get(`movie/${id}?${language}`), 'movie')
+            const canonical = candidate(await get(`movie/${id}?${language}`), 'movie')
             if (!canonical) throw new Error('TMDB_RESPONSE_INVALID')
             return { identity: canonical, groups: [], episodes: [] }
         }
-        const series = await this.get(`tv/${id}?${language}&append_to_response=episode_groups`)
+        const series = await get(`tv/${id}?${language}&append_to_response=episode_groups`)
         const canonical = candidate(series, 'series')
         if (!canonical) throw new Error('TMDB_RESPONSE_INVALID')
         const index = series.episode_groups === undefined
-            ? await this.get(`tv/${id}/episode_groups`, true) : obj(series.episode_groups)
+            ? await get(`tv/${id}/episode_groups`, true) : obj(series.episode_groups)
         const grouped: EpisodeGroup[] = list(index.results).sort((a, b) => orderOf(a) - orderOf(b)).flatMap(group => {
             const id = str(group.id)
             const order = orders[int(group.type) ?? 0]
@@ -155,9 +157,9 @@ export class TmdbClient {
             const episodes: Episode[] = []
             for (let offset = 0; offset < numbers.length; offset += 20) {
                 const batch = numbers.slice(offset, offset + 20).map(number => 'season/' + number)
-                const data = await this.get(`tv/${id}?${language}&append_to_response=${batch.join(',')}`)
+                const data = await get(`tv/${id}?${language}&append_to_response=${batch.join(',')}`)
                 for (const season of batch) {
-                    const payload = data[season] === undefined ? await this.get(`tv/${id}/${season}?${language}`) : obj(data[season])
+                    const payload = data[season] === undefined ? await get(`tv/${id}/${season}?${language}`) : obj(data[season])
                     episodes.push(...list(payload.episodes).flatMap(item => episode(item, int(item.season_number), int(item.episode_number))))
                 }
             }
@@ -165,7 +167,7 @@ export class TmdbClient {
         }
         const chosen = grouped.find(group => group.order === order && (!selectedGroup || group.id === selectedGroup))
         if (!chosen) return { identity: canonical, groups, episodes: [] }
-        const data = await this.get(`tv/episode_group/${encodeURIComponent(chosen.id)}?${language}`)
+        const data = await get(`tv/episode_group/${encodeURIComponent(chosen.id)}?${language}`)
         let absolute = 0
         const episodes = list(data.groups).sort((a, b) => orderOf(a) - orderOf(b)).flatMap(group =>
             list(group.episodes).sort((a, b) => orderOf(a) - orderOf(b)).flatMap(item => {
@@ -176,12 +178,4 @@ export class TmdbClient {
         )
         return { identity: canonical, groups, episodes }
     }
-}
-
-export function score(item: Candidate, title: string, year: number | null): number {
-    const query = keyFor(title)
-    const names = [item.title, item.original].map(keyFor).filter(Boolean)
-    if (!query) return 0
-    const titleScore = names.includes(query) ? 100 : names.some(name => name.includes(query) || query.includes(name)) ? 50 : 0
-    return titleScore + (year && item.year ? (year === item.year ? 20 : -20) : 0)
 }

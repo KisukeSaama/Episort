@@ -35,10 +35,14 @@ Instrument Sans is bundled at 400, 500, 600 and 700. Use 10 px at 600 for captio
 | Classes | Anatomy and rules |
 | --- | --- |
 | `.top-bar`, `.sidebar`, `.nav-item`, `.workspace-chip` | Workspace, primary commands, navigation and real storage usage. Use reserved space for native window controls. |
+| `.menu`, `.workspace-explorer` | Exclusive menu popups with plain rows and separators, and a lazily expanded workspace tree. Place Load beside the scan controls. |
 | `.section-heading`, `.banner`, `.steps` | Section captions, safety or status messages and the current workflow step. |
 | `.metrics`, `.card`, `.widget` | Translucent panels. A metric has a caption and a value. A widget groups related controls and information. |
 | `.button`, `.button.primary`, `.chip` | Secondary controls, the primary action and pressed filter states. Use visible keyboard focus. |
 | `.table-frame`, `.table-header`, `.table-row` | Fixed column header and virtualized rows. Keep original names, groups and the detected pattern visible. |
+| `.horizontal-scan`, `.tmdb-detail-card` | Preserve all scan columns with horizontal scrolling. The detail card shows the real candidate poster and metadata. |
+| `.scan-metrics`, `.scan-filters`, `.history-grid` | Keep scan metrics in a wrapping grid, the filter rows separate, and the history table aligned with its selected event details. |
+| `.loading-dialog`, `.episort-progress` | In-window loading overlay with a single progress bar. Use indeterminate motion for inventory and real counts for TMDB. Honor reduced motion. |
 | `.detail-panel`, `.field`, `.settings-section` | Editable properties with labels and inline status. Keep paths wrap-safe. |
 | `.dialog`, `.dialog-body`, `.actions` | Browser modal with a heading and explicit actions. Support Escape and restore focus through the modal lifecycle. |
 | `.folder-list`, `.group-row`, `.candidate` | Bounded folder picker, group-level identity review and TMDB search results. |

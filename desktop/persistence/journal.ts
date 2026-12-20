@@ -64,10 +64,11 @@ export class Journal {
         await this.record({ type: 'clear', date: new Date().toISOString() })
     }
 
-    async scanResult(workspace: Workspace, summary: string, metrics: Record<string, string>, error: string | null): Promise<void> {
+    async scanResult(workspace: Workspace, summary: string, metrics: Record<string, string>, error: string | null, subject?: string): Promise<void> {
         await this.record({ type: 'start', run: {
             id: randomUUID(), date: new Date().toISOString(), workspace: workspace.scope, operations: [],
             completed: [], pending: null, status: error ? 'failed' : 'finished', error, summary, metrics,
+            ...(subject ? { subject } : {}),
         } })
     }
 

@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
 
 const temporary = await mkdtemp(path.join(tmpdir(), 'episort-profile-'))
 const fixture = path.join(temporary, 'media')
@@ -14,6 +15,13 @@ await mkdir(fixture)
 await mkdir(artifacts, { recursive: true })
 const executablePath = process.env.EPISORT_EXECUTABLE
 const renderer = path.resolve('dist/renderer')
+const janus = createServer((_request, reply) => {
+    reply.setHeader('content-type', 'application/json')
+    reply.end('{"results":[]}')
+})
+await new Promise<void>(resolve => janus.listen(0, '127.0.0.1', resolve))
+const address = janus.address()
+assert(address && typeof address !== 'string')
 
 function percentile(samples: number[], p: number): number {
     const sorted = [...samples].sort((a, b) => a - b)
@@ -36,18 +44,16 @@ try {
         const start = performance.now()
         const instance = await electron.launch({
             ...(executablePath ? { executablePath, args } : { args: ['.', ...args] }),
-            env: { ...process.env, EPISORT_CONFIG_DIRECTORY: profile, EPISORT_SKIP_PROTOCOL_REGISTRATION: '1' },
+            env: { ...process.env, EPISORT_CONFIG_DIRECTORY: profile, EPISORT_SKIP_PROTOCOL_REGISTRATION: '1',
+                JANUS_URL: 'http://127.0.0.1:' + address.port, JANUS_APPLICATION_ID: 'fixture-app', JANUS_API_KEY: 'fixture-key' },
         })
         try {
             const page = await instance.firstWindow()
             const errors: string[] = []
             page.on('pageerror', error => errors.push(error.message))
-            const scan = page.locator('.top-actions').getByRole('button', { name: 'Scan', exact: true })
-            await scan.waitFor({ timeout: 15_000 })
-            await page.waitForFunction(() => {
-                const button = [...document.querySelectorAll('button')].find(item => item.textContent === 'Scan')
-                return button && !button.disabled
-            })
+            const load = page.locator('.workspace-chip')
+            await load.waitFor({ timeout: 15_000 })
+            await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('.workspace-chip')?.disabled)
             const startupMs = Math.round(performance.now() - start)
             const memory = () => instance.evaluate(async ({ app }) => {
                 const metrics = app.getAppMetrics()
@@ -76,13 +82,13 @@ try {
             })
             await sampler
             const scanStart = performance.now()
-            await scan.click()
+            await load.click()
+            await page.getByRole('button', { name: 'Select folder', exact: true }).click()
             let peakMiB = idle.totalMiB
             const timer = setInterval(() => {
                 void memory().then(reading => { peakMiB = Math.max(peakMiB, reading.totalMiB) }).catch(() => {})
             }, 100)
-            try { await page.getByRole('button', { name: 'Validate pattern', exact: true }).last().waitFor({ state: 'visible', timeout: 30_000 })
-                await page.waitForFunction(() => [...document.querySelectorAll('button')].some(item => item.textContent === 'Validate pattern' && !item.disabled))
+            try { await page.locator('.table-row').first().waitFor({ state: 'visible', timeout: 30_000 })
             } finally { clearInterval(timer) }
             const scanMs = Math.round(performance.now() - scanStart)
             const scanFrames = await page.evaluate(() => (document.documentElement as HTMLElement & { finishFrameProbe: () => number[] }).finishFrameProbe())
@@ -124,4 +130,8 @@ try {
         platform: process.platform, size, serial: process.env.EPISORT_SERIAL_SCAN === '1',
         rendererJavascriptBytes: javascript ? (await stat(path.join(renderer, 'assets', javascript))).size : null, sample,
     }, null, 2))
-} finally { await rm(temporary, { recursive: true, force: true }) }
+} finally {
+    janus.closeAllConnections()
+    await new Promise<void>(resolve => janus.close(() => resolve()))
+    await rm(temporary, { recursive: true, force: true })
+}

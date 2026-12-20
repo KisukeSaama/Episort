@@ -15,12 +15,16 @@ export async function legacyEvents(directory: string): Promise<RunEntry[]> {
     const stored = await optionalRead(path.join(directory, 'run-history.jsonl'))
     return stored.split(/\r?\n/u).flatMap(line => {
         try {
-            const event = JSON.parse(line) as { id: string; occurredAt: string; workspace: string; status: string; summary: string; metrics?: Record<string, string> }
+            const event = JSON.parse(line) as { id: string; occurredAt: string; workspace: string; status: string; subjectPath?: string; summary: string; metrics?: Record<string, string> }
             if (!event.id || !event.occurredAt || typeof event.summary !== 'string') return []
             const workspace = event.workspace.startsWith('sftp:') ? new URL(event.workspace).pathname : event.workspace
+            const statuses = { SUCCESS: 'success', WARNING: 'warning', CONFLICT: 'conflict', FAILED: 'failed', IGNORED: 'ignored' } as const
+            const category = statuses[event.status as keyof typeof statuses]
             return [{
                 id: 'legacy-event:' + event.id, date: event.occurredAt, workspace, operations: [], completed: [], pending: null,
                 status: event.status === 'FAILED' ? 'failed' : 'finished', error: null, summary: event.summary, metrics: event.metrics ?? {},
+                ...(category ? { category } : {}),
+                ...(event.subjectPath ? { subject: event.subjectPath } : {}),
             } satisfies RunEntry]
         } catch { return [] }
     })

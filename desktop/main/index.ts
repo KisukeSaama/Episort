@@ -1,10 +1,10 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, screen, session, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, protocol, screen, session, shell } from 'electron'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseEnv } from 'node:util'
 import { parseLaunchRequest } from '../shared/launch.ts'
-import type { DesktopApi, RemoteProfile, RunEntry, WorkspaceState } from '../shared/model.ts'
+import type { Candidate, DesktopApi, Order, RemoteProfile, RunEntry, WorkspaceState } from '../shared/model.ts'
 import { localFileSystem, Workspace, joinRelative } from '../filesystem/workspace.ts'
 import type { FileSystem } from '../filesystem/workspace.ts'
 import { scanWorkspace } from '../domain/scan.ts'
@@ -13,6 +13,7 @@ import { parseFilename, videoExtension } from '../domain/filename.ts'
 import { configDirectory, javaProperties, Settings } from '../persistence/settings.ts'
 import { Journal } from '../persistence/journal.ts'
 import { TmdbClient } from '../tmdb/client.ts'
+import { matchInventory } from '../tmdb/batch.ts'
 import { Workflow } from './workflow.ts'
 
 const scheme = 'episort-ui'
@@ -31,6 +32,7 @@ let changing = false
 let connecting = false
 let scan: AbortController | null = null
 let startupLink = linkFrom(process.argv)
+let linkRevision = 0
 let workspaceNotice: string | null = null
 const chosenKeys = new Set<string>()
 const workflow = new Workflow()
@@ -83,7 +85,8 @@ async function applyLink(link: string): Promise<void> {
             if (workspace !== active) throw new Error('WORKSPACE_UNAVAILABLE')
             selected = folder
             selectedFiles = request.files
-            selectedInputs = []
+            selectedInputs = request.files.length ? [] : [{ path: folder, folder: true }]
+            linkRevision++
             workflow.reset()
             workspaceNotice = null
         } finally { changing = false }
@@ -100,6 +103,8 @@ async function workspaceState(settings: Settings): Promise<WorkspaceState> {
     return {
         root: workspace?.root ?? (saved.workspace === 'sftp' ? saved.remote?.root ?? null : saved.localRoot),
         selected, connected: workspace !== null, connecting, inputs: selectedInputs.length || selectedFiles.length,
+        inputSelected: selectedInputs.length > 0 || selectedFiles.length > 0 || selected !== '',
+        linkRevision,
         total: space?.total ?? null, available: space?.available ?? null,
     }
 }
@@ -251,12 +256,36 @@ function installIpc(settings: Settings, journal: Journal, client: Promise<TmdbCl
     bind('mediaFiles', async folder => (await activeWorkspace().list(folder))
         .filter(entry => entry.type === 'file' && videoExtension.test(entry.name))
         .map(entry => ({ name: entry.name, path: joinRelative(folder, entry.name) })).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })))
+    bind('chooseLocalInputs', files => exclusive(async () => {
+        const workspace = activeWorkspace()
+        if (typeof files !== 'boolean' || workspace.fs !== localFileSystem || !mainWindow) throw new Error('WORKSPACE_UNAVAILABLE')
+        const language = settings.preferences().language
+        const title = files ? (language === 'fr' ? 'Charger des fichiers' : 'Load files')
+            : (language === 'fr' ? 'Charger un dossier' : 'Load folder')
+        const result = await dialog.showOpenDialog(mainWindow, {
+            title, defaultPath: workspace.root,
+            properties: files ? ['openFile', 'multiSelections'] : ['openDirectory'],
+            ...(files ? { filters: [{ name: language === 'fr' ? 'Fichiers vidéo' : 'Video files', extensions: ['avi', 'mp4', 'mkv'] }] } : {}),
+        })
+        if (result.canceled) return []
+        const validated: string[] = []
+        for (const chosen of result.filePaths) {
+            if (!path.isAbsolute(chosen)) throw new Error('UNSAFE_PATH')
+            const relative = path.relative(workspace.root, chosen).split(path.sep).join('/')
+            const checked = await workspace.inspect(relative)
+            if (files ? checked?.type !== 'file' || !videoExtension.test(relative) : checked?.type !== 'folder') {
+                throw new Error('FILE_UNAVAILABLE')
+            }
+            validated.push(relative)
+        }
+        return validated
+    }))
     bind('selectFolder', folder => exclusive(async () => {
         const workspace = activeWorkspace()
         if ((await workspace.inspect(folder))?.type !== 'folder' || workspace !== active) throw new Error('FOLDER_UNAVAILABLE')
         selected = folder
         selectedFiles = []
-        selectedInputs = []
+        selectedInputs = [{ path: folder, folder: true }]
         workflow.reset()
         return workspaceState(settings)
     }))
@@ -280,9 +309,14 @@ function installIpc(settings: Settings, journal: Journal, client: Promise<TmdbCl
         workflow.reset()
         return workspaceState(settings)
     }))
+    bind('clearInputs', () => exclusive(async () => {
+        switchWorkspace(active)
+        return workspaceState(settings)
+    }))
     bind('scan', async () => {
         ensureIdle()
         const workspace = activeWorkspace()
+        if (!selectedInputs.length && !selectedFiles.length && !selected) throw new Error('INPUT_FOLDER_REQUIRED')
         workflow.reset()
         const request = new AbortController()
         scan = request
@@ -290,10 +324,16 @@ function installIpc(settings: Settings, journal: Journal, client: Promise<TmdbCl
         try {
             // The serial mode provides a repeatable comparison for profiling.
             const concurrency = process.env.EPISORT_SERIAL_SCAN === '1' ? 1 : workspace.fs === localFileSystem ? 32 : 16
-            const result = await scanWorkspace(workspace, selected, selectedFiles, request.signal,
-                progress => send('scan-progress', progress), concurrency, selectedInputs)
+            let latest = { files: 0, directories: 0 }
+            const result = await scanWorkspace(workspace, selected, selectedFiles, request.signal, progress => {
+                latest = progress
+                send('scan-progress', progress)
+            }, concurrency, selectedInputs)
+            result.matches = await matchInventory(result.rows, await client, request.signal,
+                (done, total) => send('scan-progress', { ...latest, matching: { done, total } }))
+            request.signal.throwIfAborted()
             workflow.scan = result
-            await journal.scanResult(workspace, 'SCAN_COMPLETED', { files: String(result.rows.length), warnings: String(result.warnings.length) }, null)
+            await journal.scanResult(workspace, 'SCAN_COMPLETED', { files: String(result.rows.length), warnings: String(result.warnings.length) }, null, selected || workspace.root)
             return JSON.stringify(result)
         } catch (error) {
             if (!(error instanceof Error && error.name === 'AbortError')) await journal.scanResult(workspace, 'SCAN_FAILED', {}, 'OPERATION_FAILED').catch(() => {})
@@ -311,12 +351,17 @@ function installIpc(settings: Settings, journal: Journal, client: Promise<TmdbCl
         return JSON.stringify(workflow.validate(id, edits))
     })
     bind('search', async (query, kind, year) => (await client).search(query, kind, year))
-    bind('details', async (candidate, order, group) => (await client).details(candidate, order, group))
+    const details = async (candidate: Candidate, order: Order, group: string) => {
+        const matched = order === 'aired' && !group && workflow.scan?.matches?.find(match =>
+            match.details?.identity.id === candidate.id && match.details.identity.kind === candidate.kind)
+        return (matched && matched.details) || (await client).details(candidate, order, group)
+    }
+    bind('details', details)
     bind('gateway', async () => (await client).status())
     bind('plan', async (id, choices, excluded) => {
         ensureIdle()
         const tmdb = await client
-        return workflow.plan(activeWorkspace(), id, choices, excluded, (candidate, order, group) => tmdb.details(candidate, order, group))
+        return workflow.plan(activeWorkspace(), id, choices, excluded, details)
     })
     bind('resolveConflict', (id, source, resolution) => exclusive(async () => {
         const workspace = activeWorkspace()
@@ -355,6 +400,18 @@ function installIpc(settings: Settings, journal: Journal, client: Promise<TmdbCl
         if (workspace.fs !== localFileSystem || !await workspace.inspect(relative)) throw new Error('FILE_UNAVAILABLE')
         shell.showItemInFolder(workspace.absolute(relative))
     })
+    bind('openVideo', async relative => {
+        const workspace = activeWorkspace()
+        if (workspace.fs !== localFileSystem || !videoExtension.test(relative)
+            || (await workspace.inspect(relative))?.type !== 'file') throw new Error('FILE_UNAVAILABLE')
+        if (await shell.openPath(workspace.absolute(relative))) throw new Error('FILE_UNAVAILABLE')
+    })
+    bind('copyMediaPath', async relative => {
+        const workspace = activeWorkspace()
+        if ((await workspace.inspect(relative))?.type !== 'file') throw new Error('FILE_UNAVAILABLE')
+        clipboard.writeText(workspace.absolute(relative))
+    })
+    bind('quit', async () => { mainWindow?.close() })
     bind('openTmdb', async (kind, id) => {
         if (!Number.isSafeInteger(id) || id < 1 || !['series', 'movie'].includes(kind)) throw new Error('TMDB_ID_INVALID')
         await shell.openExternal(`https://www.themoviedb.org/${kind === 'series' ? 'tv' : 'movie'}/${id}`)

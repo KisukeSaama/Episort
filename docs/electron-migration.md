@@ -12,7 +12,17 @@ The desktop smoke test uses synthetic media and an isolated profile. It checks U
 
 The Windows artifacts are unsigned. The Windows test skips registration in the live user's registry. The Linux smoke tests run under Xvfb in a Debian container and pass `--no-sandbox` to Chromium in that test environment. The packaged application enables the renderer sandbox and isolates the preload. These checks cover Linux package contents, launch and application behavior. They do not measure installation on a Fedora desktop. [Electron security guide](https://www.electronjs.org/docs/latest/tutorial/security/)
 
+## JavaFX parity verification
+
+The parity pass uses the application at tag `v0.3.1` as its reference. The JavaFX test suite and a separate launch were checked against an isolated profile. The comparison covered the title bar menus, the workspace and input selection, the scan summary and its 15 columns, and the details panel.
+
+The expanded desktop smoke test exercises exclusive menus, the subfolder picker, automatic analysis and TMDB matching, poster rendering, manual TMDB selection, consecutive episode assignment across a checked selection, the scan filters, cancellation, and the history details and restoration workflow. It verifies both approvals before any file is moved. Local and SFTP tests use a temporary media tree, a loopback Janus fixture, and a loopback SSH server. A separate Windows check used the live Janus gateway and TMDB image service against a synthetic file for Breaking Bad S01E01. It resolved the episode title and displayed the poster.
+
+The production Windows build was measured three times on 12,000 synthetic files in 60 groups. Median startup was 491 ms. Selecting the input and completing analysis and the loopback TMDB lookups took 3.76 s. Median working set was 239 MiB at idle and 510 MiB after scanning and scrolling. The scan frame interval at the 95th percentile was 4.3 ms, with a longest frame of 283 ms. The median scroll p95 was 16.8 ms, with 23 table rows mounted. The CPU profile sampled DOM updates during scrolling and the initial inventory render. Automatic matching shares lookups and loaded episode lists across files and respects the Janus request scheduler. The loopback server returns empty search results, so these measurements omit real network latency and do not capture episode details loading for a large library.
+
 ## Performance
+
+The measurements below describe the initial migration and its delivery candidate. The JavaFX parity pass restores automatic TMDB resolution, so its scan includes the additional lookup stage.
 
 The Windows profile uses three launches per build, a fresh application profile each time, 12,000 synthetic files in 60 directories, the production Vite output and a full sweep through the virtual table. Launch time covers Playwright starting Electron through the scan button becoming available. Scan time runs from the scan click until a populated inventory can be validated. Frame intervals come from `requestAnimationFrame` during the scan and while scrolling. Memory is the sum of the Electron process working sets and can count shared pages more than once.
 
