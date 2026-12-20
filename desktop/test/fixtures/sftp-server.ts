@@ -11,10 +11,9 @@ function attributes(stat: Stats) {
         atime: Math.floor(stat.atimeMs / 1000), mtime: Math.floor(stat.mtimeMs / 1000) }
 }
 
-export async function serverFixture(root: string, port = 0, authorizedKey?: ssh.ParsedKey) {
-    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
-        publicKeyEncoding: { type: 'pkcs1', format: 'pem' } })
-    const server = new ssh.Server({ hostKeys: [privateKey] }, client => {
+export async function serverFixture(root: string, port = 0, authorizedKey?: ssh.ParsedKey, hostKeys?: ssh.ServerConfig['hostKeys']) {
+    hostKeys ??= [generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' })]
+    const server = new ssh.Server({ hostKeys }, client => {
         client.on('error', () => {})
         client.on('authentication', context => {
             if (context.username !== 'fixture') { context.reject(); return }

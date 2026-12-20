@@ -1,7 +1,7 @@
 import { appendFile, readFile } from 'node:fs/promises'
 import { createHmac } from 'node:crypto'
 import ssh from 'ssh2'
-import type { ConnectConfig, SFTPWrapper } from 'ssh2'
+import type { ConnectConfig, ServerHostKeyAlgorithm, SFTPWrapper } from 'ssh2'
 import type { RemoteProfile } from '../shared/model.ts'
 import type { FileSystem, FileInfo, Entry } from './workspace.ts'
 import { errorCode } from './workspace.ts'
@@ -18,6 +18,20 @@ function hostMatches(pattern: string, host: string): boolean {
         && createHmac('sha1', Buffer.from(salt, 'base64')).update(host).digest('base64') === expected
 }
 
+function hostKeyAlgorithms(type: string): ServerHostKeyAlgorithm[] {
+    switch (type) {
+        case 'ssh-ed25519':
+        case 'ecdsa-sha2-nistp256':
+        case 'ecdsa-sha2-nistp384':
+        case 'ecdsa-sha2-nistp521':
+            return [type]
+        case 'ssh-rsa':
+            return ['rsa-sha2-512', 'rsa-sha2-256']
+        default:
+            return []
+    }
+}
+
 export async function connectSftp(
     profile: RemoteProfile, secret: string, knownHosts: string, onClose: () => void = () => {},
 ): Promise<FileSystem> {
@@ -29,17 +43,20 @@ export async function connectSftp(
         throw error
     })
     const keys = readHosts.split(/\r?\n/u).flatMap(line => {
-        const [hosts, , value] = line.trim().split(/\s+/u)
-        return hosts?.split(',').some(item => hostMatches(item, hostLabel)) && value ? [value] : []
+        const [hosts, type, value] = line.trim().split(/\s+/u)
+        return hosts?.split(',').some(item => hostMatches(item, hostLabel)) && type && value ? [{ type, value }] : []
     })
+    const preferred = [...new Set(keys.flatMap(key => hostKeyAlgorithms(key.type)))]
     const client = new ssh.Client()
     let keyToRemember: string | null = null
     let refused = false
     const config: ConnectConfig = {
         host, port, username, readyTimeout: 15_000, keepaliveInterval: 15_000, keepaliveCountMax: 3,
+        // Move trusted formats ahead of ssh2's defaults. The verifier still checks the exact key.
+        ...(preferred.length ? { algorithms: { serverHostKey: { remove: preferred, prepend: preferred, append: [] } } } : {}),
         hostVerifier(key: Buffer) {
             const encoded = key.toString('base64')
-            if (keys.includes(encoded)) return true
+            if (keys.some(entry => entry.value === encoded)) return true
             if (keys.length > 0) { refused = true; return false }
             const type = key.subarray(4, 4 + key.readUInt32BE(0)).toString('ascii')
             if (!/^[\w@.-]+$/u.test(type)) return false

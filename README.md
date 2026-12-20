@@ -50,6 +50,8 @@ The Linux packages include a desktop entry for Episort and advertise the `episor
 
 Choose a local folder or an SFTP server in Settings. SFTP supports passwords and private keys with optional passphrases. The application remembers one server and pins its SSH host key on first connection. Browse the server after connecting to set the workspace root. File moves use the server's own SFTP rename operation. A replacement first moves the existing copy to `.episort-backups/` within the workspace so it can be restored.
 
+When a server offers several host keys, Episort prefers the formats already recorded for that address and port in its `known_hosts` file. The exact public key must match a saved entry before authentication. If the warning persists, compare the saved fingerprint with the one from the server console or its administrator.
+
 The new settings and journal live beside the previous settings in `%LOCALAPPDATA%\Episort` on Windows or `${XDG_CONFIG_HOME:-~/.config}/episort` on Linux. On first open, Episort reads the original workspace, credentials, window placement, language and theme. Existing run events and eligible rollback plans are readable in History. Windows secrets use DPAPI through Electron. Linux uses the desktop secret service when available and a private settings file otherwise.
 
 An Umbra link refers to a folder and optional files inside the configured workspace. Connect the workspace before opening a link to a remote folder. The volume is an informational label.

@@ -12,6 +12,28 @@ import { Workspace } from '../filesystem/workspace.ts'
 
 import { serverFixture } from './fixtures/sftp-server.ts'
 
+test('SFTP prefers a previously trusted ECDSA key over the client default on a server with several keys', { timeout: 10_000 }, async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'episort-sftp-trusted-'))
+    const ecdsa = generateKeyPairSync('ec', { namedCurve: 'secp384r1' }).privateKey.export({ type: 'sec1', format: 'pem' })
+    const preferredByDefault = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'sec1', format: 'pem' })
+    const trusted = ssh.utils.parseKey(ecdsa)
+    assert(!(trusted instanceof Error) && !Array.isArray(trusted))
+    const { server, port } = await serverFixture(root, 0, undefined, [preferredByDefault, ecdsa])
+    const hosts = path.join(root, 'known_hosts')
+    const pinned = `[127.0.0.1]:${port} ${trusted.type} ${trusted.getPublicSSH().toString('base64')}\n`
+    try {
+        await writeFile(hosts, pinned)
+        const remote = await connectSftp({ host: '127.0.0.1', port, username: 'fixture', root: '/', auth: 'password', keyFile: '' }, 'test-only', hosts)
+        try {
+            assert.equal((await remote.info('/known_hosts'))?.type, 'file')
+            assert.equal(await readFile(hosts, 'utf8'), pinned)
+        } finally { remote.close() }
+    } finally {
+        await new Promise<void>(resolve => server.close(() => resolve()))
+        await rm(root, { recursive: true, force: true })
+    }
+})
+
 test('SFTP authenticates, stores trust, scans and renames remotely, then rejects a changed host key', { timeout: 20_000 }, async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'episort-sftp-'))
     const serverRoot = path.join(root, 'server')
