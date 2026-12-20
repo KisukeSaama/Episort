@@ -80,7 +80,7 @@ Objectifs poursuivis au mieux, sans certification formelle :
 - **Navigation clavier complète** : indicateur de focus visible sur tout élément
   interactif, ordre de tabulation logique, `Échap` / `Entrée` cohérents dans les
   modales, aucun piège au clavier.
-- **Mouvement réduit** : les transitions non essentielles se coupent quand le
-  système signale une préférence de mouvement réduit. JavaFX n'a pas d'équivalent
-  de `prefers-reduced-motion` ; le réglage se lit côté plateforme Windows.
-- Interface bilingue FR/EN intégrale via `UiText`, sans chaîne codée en dur.
+- **Mouvement réduit**. Les transitions non essentielles suivent
+  `prefers-reduced-motion`.
+- Interface bilingue FR/EN via les dictionnaires dans `assets/i18n` et les
+  libellés de workflow de `desktop/renderer/i18n.ts`.

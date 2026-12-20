@@ -1,29 +1,28 @@
 # Repository Guidelines
 
-Episort is a JavaFX desktop app that sorts TV series episodes (`.avi`, `.mp4`, `.mkv`) using TMDB references — aired, DVD, and absolute orders — from a user-selected working directory that may mix several series. The working directory is a local folder or a folder on a server reached over SFTP.
+Episort is a desktop app that sorts TV series episodes and films (`.avi`, `.mp4`, `.mkv`) using TMDB references, including aired, DVD and absolute orders. The user-selected workspace may mix several series and may be local or reached over SFTP.
 
-Stack: Java 25, JavaFX 25, Gradle, JUnit 5, plus Go 1.26 only for the native single-file launcher under `tools/portable-launcher/`. Layout: `src/main/`, `src/test/`, `docs/`, `assets/`. Keep TMDB access, episode matching, filesystem ops, and UI in separate packages.
+Stack includes Node 24, strict TypeScript, Electron, React and Vite. Main-process functionality lives in `desktop/main`, `desktop/domain`, `desktop/filesystem`, `desktop/tmdb` and `desktop/persistence`. Renderer and preload code live in their own directories. Shared contracts live in `desktop/shared`, tests in `desktop/test`, and static files in `assets`.
 
 ## Commands
 
 ```bash
-./gradlew run     # launch the app
-./gradlew test    # run unit tests
-./gradlew build   # compile, test, package
-./gradlew portableArchive # one native executable; requires Go 1.26
+npm ci
+npm run dev
+npm test
+npm run build
+npm run smoke
+npm run package
+npm run profile
 ```
 
 ## Coding & Tests
 
-Standard Java conventions (4-space indent, `PascalCase`/`camelCase`, lowercase packages). Prefer explicit domain names (`EpisodeOrder`, `SeasonFolderPlanner`, `TmdbClient`).
+Use four-space indentation and explicit domain names. Keep TypeScript strict and expose typed commands over preload. Treat all renderer input as untrusted at the main-process boundary.
 
-JUnit 5, test files end with `Test`. Filesystem tests must use temporary directories — never real media folders. Default to TDD: failing test → minimal implementation → refactor. For UI-only changes, document manual verification and add lower-level tests for any extracted logic.
+Use Node's test runner with `*.test.ts` files and Playwright's Electron support for the production smoke test. Filesystem tests must use temporary directories and synthetic media names. Default to TDD. For UI-only changes, document visual verification and add lower-level tests for extracted logic.
 
-The Go launcher uses `gofmt`, standard-library-only code, and `go test .` from
-`tools/portable-launcher`. Its extraction tests must use temporary directories
-and reject absolute paths, traversal, and unsafe archive links.
-
-`episort://` links (`workflow/LaunchRequest`) name a volume and folder names below it, never an absolute path, and are resolved under the workspace root; every name is validated and a request that fails any check is dropped whole. On Windows the Go launcher registers the scheme under `HKCU\Software\Classes` only.
+`episort://` links (`desktop/shared/launch.ts`) name a volume and folder names below it. Resolve the names under the workspace root and drop a request when any check fails. Register the Windows handler for the current user only. Linux packages declare the scheme in their desktop entry.
 
 ## Security
 
@@ -31,14 +30,14 @@ TMDB API keys and read access tokens live exclusively in the Janus vault and mus
 
 All scans, folder creation, renaming, and moving operations must stay inside the configured working directory. Never touch files outside it.
 
-A workspace may live on a server reached over SFTP (`filesystem/RemoteWorkspaceSessions`, Apache MINA SSHD). The remote tree is a `java.nio.file` filesystem, so scanning, boundary checks and moves run through the same code as a local folder; never shell out over SSH to move files. The SSH secret is the user's own, stored locally by `FileSettingsStore` under platform protection (DPAPI on Windows), never sent to Janus, and never logged. One server is remembered at a time.
+A workspace may live on a server reached over SFTP (`desktop/filesystem/sftp.ts`, ssh2). Local and remote workspaces share the same scanner and boundary checks. Execute SFTP operations through the SFTP protocol. The user's SSH secret stays in local settings under platform protection on Windows and is kept out of Janus requests and logs. One server is remembered at a time.
 
 ## UI / Design System
 
 All UI work follows `docs/design-system.md` — the source of truth for tokens, layout, components, and do/don't rules.
 
 - Reuse existing classes (`.card`, `.widget`, `.button`, `.section-heading`, `SettingsPane`, …); no parallel styles.
-- No hex literals in new code — go through tokens defined in `src/main/resources/styles/app.css`.
+- Use the tokens defined in `desktop/renderer/app.css` for component colors.
 - New component → edit `app.css` first, then update `docs/design-system.md` (§2 tokens + §4 anatomy/class/rules) in the same change.
 - "No fabricated state": every label/value comes from a real view-model signal or shows `—`.
 

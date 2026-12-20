@@ -1,0 +1,332 @@
+[
+  {
+    "name": "Show.S01E02.Title.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t2\t\t\t\tTitle\tSxxExx\t"
+  },
+  {
+    "name": "show.s01e02.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "show\tseries\t1\t2\t\t\t\t\tSxxExx\tNO_EPISODE_TITLE"
+  },
+  {
+    "name": "Show.S01.E02.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t2\t\t\t\t\tSxxExx\tNO_EPISODE_TITLE"
+  },
+  {
+    "name": "Show S1 E2.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t2\t\t\t\t\tSxxExx\tNO_EPISODE_TITLE"
+  },
+  {
+    "name": "Show - 1x02.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t2\t\t\t\t\tNxNN\tNO_EPISODE_TITLE"
+  },
+  {
+    "name": "Show.Season 1 Episode 2.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t2\t\t\t\t\tSeason/Episode\tNO_EPISODE_TITLE"
+  },
+  {
+    "name": "Show.Season.01.Episode.02.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t2\t\t\t\t\tSeason/Episode\tNO_EPISODE_TITLE"
+  },
+  {
+    "name": "Show.S01E02E03.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t2,3\t\t\t\t\tSxxExx\tMULTI_EPISODE,NO_EPISODE_TITLE"
+  },
+  {
+    "name": "Show.S01E02-E03.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t2,3\t\t\t\t\tSxxExx\tMULTI_EPISODE,NO_EPISODE_TITLE"
+  },
+  {
+    "name": "Show.S01E02-03.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t2,3\t\t\t\t\tSxxExx\tMULTI_EPISODE,NO_EPISODE_TITLE"
+  },
+  {
+    "name": "Show.S01E02-1080p.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t2\t\t\t\t\tSxxExx\tNO_EPISODE_TITLE"
+  },
+  {
+    "name": "Show.S01E02 - 2019 - Title.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t2\t\t\t2019\t2019 Title\tSxxExx\t"
+  },
+  {
+    "name": "Show.S2024E05.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t2024\t5\t\t\t\t\tSxxExx\tNO_EPISODE_TITLE"
+  },
+  {
+    "name": "Show.S01E100.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t100\t\t\t\t\tSxxExx\tNO_EPISODE_TITLE"
+  },
+  {
+    "name": "Daily.Show.2020.05.12.Guest.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Daily Show\tseries\t\t\t\t2020-05-12\t\tGuest\tAir date\tDATE_BASED_EPISODE"
+  },
+  {
+    "name": "Daily.Show.12.05.2020.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Daily Show\tseries\t\t\t\t2020-05-12\t\t\tAir date\tDATE_BASED_EPISODE,NO_EPISODE_TITLE"
+  },
+  {
+    "name": "Show.2020.13.45.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show 13\tseries\t1\t45\t45\t\t2020\t\tAbsolute\tAMBIGUOUS_ABSOLUTE_NUMBER,ASSUMED_SEASON,NO_EPISODE_TITLE"
+  },
+  {
+    "name": "Show.S00E01.Christmas.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t0\t1\t\t\t\tChristmas\tSxxExx\tSPECIAL_EPISODE"
+  },
+  {
+    "name": "Show.S01E02.1x05.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t2\t\t\t\t1x05\tSxxExx\tCONFLICTING_MARKERS"
+  },
+  {
+    "name": "Show.S01E02.720p.WEB-DL.x264.DDP5.1.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t2\t\t\t\t\tSxxExx\tNO_EPISODE_TITLE"
+  },
+  {
+    "name": "Movie.2160p.BluRay.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Movie\tunknown\t\t\t\t\t\t\tTitle only\t"
+  },
+  {
+    "name": "Show.1080p.x265.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tunknown\t\t\t\t\t\t\tTitle only\t"
+  },
+  {
+    "name": "The.Office.US.S02E05.Halloween.DVDRip.XviD-TOPAZ.avi",
+    "parent": "",
+    "grandparent": "",
+    "expected": "The Office US\tseries\t2\t5\t\t\t\tHalloween\tSxxExx\t"
+  },
+  {
+    "name": "Movie.Title.2019.MULTI.Extended.1080p.BluRay.x265-GRP.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Movie Title\tmovie\t\t\t\t\t2019\t\tTitle.Year\t"
+  },
+  {
+    "name": "[SubsGrp] Show - 12 [1080p][A1B2C3D4].mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t12\t12\t\t\t\tAbsolute\tAMBIGUOUS_ABSOLUTE_NUMBER,ASSUMED_SEASON,NO_EPISODE_TITLE"
+  },
+  {
+    "name": "www.site.com - Show.S01E02.HDTV.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t2\t\t\t\t\tSxxExx\tNO_EPISODE_TITLE"
+  },
+  {
+    "name": "Spider-Man.Into.the.Spider-Verse.2018.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Spider-Man Into the Spider-Verse\tmovie\t\t\t\t\t2018\t\tTitle.Year\t"
+  },
+  {
+    "name": "Blade Runner 2049 (2017).mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Blade Runner 2049\tmovie\t\t\t\t\t2017\t\tTitle.Year\t"
+  },
+  {
+    "name": "2012.2009.1080p.BluRay.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "2012\tmovie\t\t\t\t\t2009\t\tTitle.Year\tAMBIGUOUS_YEAR,NUMERIC_TITLE"
+  },
+  {
+    "name": "Show 2019 S01E02 Title.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t2\t\t\t2019\tTitle\tSxxExx\t"
+  },
+  {
+    "name": "Show.9999.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show 9999\tunknown\t\t\t\t\t\t\tTitle only\tIMPLAUSIBLE_YEAR"
+  },
+  {
+    "name": "Naruto Shippuden - 001 - Homecoming.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Naruto Shippuden\tseries\t1\t1\t1\t\t\tHomecoming\tAbsolute\tAMBIGUOUS_ABSOLUTE_NUMBER,ASSUMED_SEASON"
+  },
+  {
+    "name": "1917 (2019).mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "1917\tmovie\t\t\t\t\t2019\t\tTitle.Year\tAMBIGUOUS_YEAR,NUMERIC_TITLE"
+  },
+  {
+    "name": "24.S01E01.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "24\tseries\t1\t1\t\t\t\t\tSxxExx\tNO_EPISODE_TITLE,NUMERIC_TITLE"
+  },
+  {
+    "name": "Le.Flic.de.Hong.Kong.2.1985.1080p.BluRay.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Le Flic de Hong Kong 2\tmovie\t\t\t\t\t1985\t\tTitle.Year\t"
+  },
+  {
+    "name": "Le Flic de Hong Kong 2 (1985).mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Le Flic de Hong Kong 2\tmovie\t\t\t\t\t1985\t\tTitle.Year\t"
+  },
+  {
+    "name": "Le Flic de Hong Kong (1985).mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Le Flic de Hong Kong\tmovie\t\t\t\t\t1985\t\tTitle.Year\t"
+  },
+  {
+    "name": "Le Flic de Hong Kong 2.avi",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Le Flic de Hong Kong 2\tunknown\t\t\t\t\t\t\tTitle only\t"
+  },
+  {
+    "name": "Le Flic de Hong Kong 2 1080p BluRay.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Le Flic de Hong Kong 2\tunknown\t\t\t\t\t\t\tTitle only\t"
+  },
+  {
+    "name": "[SubsGrp] Show - 5 [1080p].mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t5\t5\t\t\t\tAbsolute\tAMBIGUOUS_ABSOLUTE_NUMBER,ASSUMED_SEASON,NO_EPISODE_TITLE"
+  },
+  {
+    "name": "Show 2019 - 12 - Title.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t12\t12\t\t2019\tTitle\tAbsolute\tAMBIGUOUS_ABSOLUTE_NUMBER,ASSUMED_SEASON"
+  },
+  {
+    "name": "Show.S01E02.sample.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\textra\t1\t2\t\t\t\t\tSxxExx\tEXTRA_MATERIAL,NO_EPISODE_TITLE"
+  },
+  {
+    "name": "Movie.2019.trailer.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Movie\textra\t\t\t\t\t2019\t\t\tEXTRA_MATERIAL"
+  },
+  {
+    "name": "Movie.2019.CD1.avi",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Movie\tmovie\t\t\t\t\t2019\t\tTitle.Year\t"
+  },
+  {
+    "name": "",
+    "parent": "",
+    "grandparent": "",
+    "expected": "\tunknown\t\t\t\t\t\t\tUnusable\tUNUSABLE_NAME"
+  },
+  {
+    "name": ".mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "\tunknown\t\t\t\t\t\t\tUnusable\tUNUSABLE_NAME"
+  },
+  {
+    "name": "Show\u0007.S01E02.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t2\t\t\t\t\tSxxExx\tNO_EPISODE_TITLE"
+  },
+  {
+    "name": "Show.S01E02.mkv.part",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Show\tseries\t1\t2\t\t\t\t\tSxxExx\tNO_EPISODE_TITLE"
+  },
+  {
+    "name": "[Grp Show - S01E02 (2019 [1080p.mkv",
+    "parent": "",
+    "grandparent": "",
+    "expected": "Grp Show\tseries\t1\t2\t\t\t2019\t\tSxxExx\tNO_EPISODE_TITLE"
+  },
+  {
+    "name": "Show.102.mkv",
+    "parent": "Season 1",
+    "grandparent": "Show",
+    "expected": "Show\tseries\t1\t2\t\t\t\t\tSEE (compact)\tNO_EPISODE_TITLE,SEASON_FROM_FOLDER"
+  },
+  {
+    "name": "E02.mkv",
+    "parent": "Season 03",
+    "grandparent": "Breaking Bad",
+    "expected": "Breaking Bad\tseries\t3\t2\t\t\t\t\tExx\tNO_EPISODE_TITLE,SEASON_FROM_FOLDER"
+  },
+  {
+    "name": "sgi-hkyu01.1080p.multi.mkv",
+    "parent": "Haikyu.S01.MULTi.1080p.BluRay.x264-SHiNiGAMi",
+    "grandparent": "Series",
+    "expected": "Haikyu\tseries\t1\t1\t1\t\t\t\tAbsolute\tAMBIGUOUS_ABSOLUTE_NUMBER,NO_EPISODE_TITLE,SEASON_FROM_FOLDER"
+  },
+  {
+    "name": "My.Hero.Academia.Vigilantes.S01E01.MULTi.1080p.mkv",
+    "parent": "Haikyu.S01.MULTi.1080p.BluRay.x264-SHiNiGAMi",
+    "grandparent": "Series",
+    "expected": "My Hero Academia Vigilantes\tseries\t1\t1\t\t\t\t\tSxxExx\tFOLDER_TITLE_MISMATCH,NO_EPISODE_TITLE"
+  },
+  {
+    "name": "Haikyu.S01E05.mkv",
+    "parent": "Haikyu.S01.MULTi.1080p.BluRay.x264-SHiNiGAMi",
+    "grandparent": "Series",
+    "expected": "Haikyu\tseries\t1\t5\t\t\t\t\tSxxExx\tNO_EPISODE_TITLE"
+  },
+  {
+    "name": "E01.mkv",
+    "parent": "Specials",
+    "grandparent": "Show",
+    "expected": "Show\tseries\t0\t1\t\t\t\t\tExx\tNO_EPISODE_TITLE,SEASON_FROM_FOLDER,SPECIAL_EPISODE"
+  }
+]

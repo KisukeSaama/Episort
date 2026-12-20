@@ -4,6 +4,14 @@ All notable changes to Episort are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Migrate the desktop application and native packages to strict TypeScript,
+  Electron, React and Vite. Existing settings, run events and eligible
+  restoration plans can be read by the new application.
+- Show cleanup and replacement backups in the exact operation plan.
+- Keep large scan results virtualized and decode release tags on demand.
+
 ### Added
 
 - The workspace can live on the server that runs Plex. Settings offers "A

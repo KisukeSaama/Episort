@@ -1,5 +1,8 @@
 # Main window rendering verification
 
+This document records the JavaFX reference window. Current Electron checks
+and measurements are in [the migration report](electron-migration.md).
+
 Verified on Windows 11 at 2560 × 1440 on 2026-08-12. The application was run
 with an isolated empty profile so the captures contain no workspace or media
 metadata.

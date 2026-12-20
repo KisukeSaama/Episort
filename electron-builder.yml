@@ -1,0 +1,40 @@
+appId: com.episort.desktop
+productName: Episort
+asar: true
+npmRebuild: false
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+directories:
+  output: artifacts
+files:
+  - dist/**/*
+  - package.json
+extraResources:
+  - from: assets/janus-client.properties
+    to: janus-client.properties
+protocols:
+  - name: Episort
+    schemes:
+      - episort
+win:
+  artifactName: ${productName}-${version}-windows-${arch}.${ext}
+  icon: assets/branding/episort-logo.ico
+  target:
+    - target: portable
+      arch: x64
+  signExecutable: false
+portable:
+  useZip: true
+  unpackDirName: true
+linux:
+  category: Utility
+  syncDesktopName: true
+  icon: assets/branding/episort-logo.png
+  maintainer: Episort contributors <maintainers@episort.invalid>
+  target:
+    - target: deb
+      arch: x64
+    - target: rpm
+      arch: x64
+  desktop:
+    entry:
+      MimeType: x-scheme-handler/episort;

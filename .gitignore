@@ -1,6 +1,9 @@
 .gradle/
 build/
 out/
+node_modules/
+/dist/
+/artifacts/
 status/
 /bin/
 

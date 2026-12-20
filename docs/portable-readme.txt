@@ -1,36 +1,18 @@
-EPISORT 0.2.2 - PORTABLE APPLICATION
-====================================
+EPISORT WINDOWS AND LINUX
+=========================
 
-No separate Java installation is required. Linux packages install the
-application and its private runtime in the normal system locations.
+The Windows x64 portable executable includes Electron. Double-click
+Episort-0.4.0-windows-x64.exe. It registers links for the current user.
 
-WINDOWS
--------
-Double-click Episort-0.2.2-windows-x64.exe. Runtime files are stored under
-%LOCALAPPDATA%\Episort. Each start also registers the episort:// link scheme
-for the current user, so "Open in Episort" buttons in a browser open this
-application. Nothing is written outside the user profile.
+Debian and Ubuntu x64:
+    sudo apt install ./Episort-0.4.0-linux-amd64.deb
 
-LINUX
------
-Debian/Ubuntu:
+Fedora and compatible RPM distributions x64:
+    sudo dnf install ./Episort-0.4.0-linux-x86_64.rpm
 
-    sudo apt install ./episort_0.2.2-1_amd64.deb
-    episort
+Linux users can launch Episort from the desktop menu or with the episort
+command. Linux packages declare the episort:// URL scheme in the desktop
+entry. The desktop environment controls its default handler.
 
-Fedora/RHEL:
-
-    sudo dnf install ./episort-0.2.2-1.x86_64.rpm
-    episort
-
-The packages target x64 glibc-based desktop Linux systems with GTK 3 available.
-
-TMDB
-----
-TMDB access is already configured in this official distribution. No TMDB
-account and no extra setup are required.
-
-LANGUAGE
---------
-The desktop application is available in English and French. TMDB access is
-already configured. No TMDB account or additional configuration is required.
+Episort supports English and French. The bundled Janus client configuration
+provides TMDB access. The workspace may be a local folder or an SFTP server.
