@@ -3,7 +3,7 @@ import type { GroupChoice, MediaRow, Operation, Plan, SeriesDetails } from '../s
 import type { Workspace } from '../filesystem/workspace.ts'
 import { joinRelative, sameFile } from '../filesystem/workspace.ts'
 import { keyFor, parseFilename, videoExtension } from './filename.ts'
-import { indexEpisodes, matchEpisodes, nameDestination } from './episode-match.ts'
+import { choiceForRow, indexEpisodes, matchEpisodes, nameDestination } from './episode-match.ts'
 import type { EpisodeIndex } from './episode-match.ts'
 
 export async function makePlan(
@@ -29,16 +29,17 @@ export async function makePlan(
         return cached
     }
     for (const row of rows) {
-        const choice = chosenGroups.get(row.group)
+        const choice = choiceForRow(chosenGroups, row)
         if (row.ignored || skipped.has(row.path) || !choice) {
             excluded.push({ path: row.path, reason: row.ignored || skipped.has(row.path) ? 'SKIPPED' : 'TMDB_UNASSIGNED' })
             continue
         }
-        let match = matches.get(row.group)
+        const matchKey = JSON.stringify([choice.identity.kind, choice.identity.id, choice.order, choice.episodeGroup])
+        let match = matches.get(matchKey)
         if (!match) {
             const details = await getDetails(choice)
             match = { choice, details, index: indexEpisodes(details.episodes) }
-            matches.set(row.group, match)
+            matches.set(matchKey, match)
         }
         const { identity } = match.details
         const episodes = identity.kind === 'series' ? matchEpisodes(row, match.choice, match.index) : []

@@ -1,5 +1,13 @@
 import type { Episode, GroupChoice, MediaRow, SeriesDetails } from '../shared/model.ts'
 
+export function fileChoiceKey(path: string): string {
+    return JSON.stringify(['file', path])
+}
+
+export function choiceForRow(choices: ReadonlyMap<string, GroupChoice>, row: MediaRow): GroupChoice | undefined {
+    return choices.get(fileChoiceKey(row.path)) ?? choices.get(row.group)
+}
+
 export function sanitizeComponent(raw: string): string {
     const value = raw.normalize('NFD').replace(/\p{M}+/gu, '').replace(/[:/\\]/gu, ' ')
         .replace(/[<>"|?*\u0000-\u001f]/gu, '').replace(/\s+/gu, ' ').trim().replace(/[. ]+$/u, '') || 'untitled'

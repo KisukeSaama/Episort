@@ -4,6 +4,7 @@ import type { Candidate, EpisodeGroup, GroupChoice, MediaRow, Plan, ReviewResult
 import { Button, Empty, Field, Modal, ProgressBar, bytes } from './components.tsx'
 import { errorMessage } from './i18n.ts'
 import type { Localize, Translate } from './i18n.ts'
+import { choiceForRow } from '../domain/episode-match.ts'
 
 const api = window.episort
 
@@ -75,13 +76,14 @@ export function IdentityReview({ review, choices, knownDetails: details, onDetai
     const groups = useMemo(() => {
         const byId = new Map<string, Group>()
         for (const row of review.rows) {
-            if (row.ignored) continue
+            const choice = choiceForRow(choices, row)
+            if (row.ignored || choice && choice.group !== row.group) continue
             const existing = byId.get(row.group)
             if (existing) existing.rows.push(row)
             else byId.set(row.group, { id: row.group, title: row.title, kind: row.kind, year: row.year, rows: [row] })
         }
         return [...byId.values()]
-    }, [review])
+    }, [review, choices])
     async function pick(group: Group, identity: Candidate) {
         setPicker(null)
         setNotice(null)

@@ -23,6 +23,7 @@ let sftp: Awaited<ReturnType<typeof serverFixture>> | null = null
 const series = { id: 21, name: 'Example Show', first_air_date: '2020-01-01', poster_path: '/fixture-poster.png',
     overview: 'The series follows two friends as they explore a new city and learn the stories behind the places they visit. '.repeat(3),
     seasons: [{ season_number: 1 }] }
+const multiSeason = { id: 22, name: 'Orchard Show', seasons: [{ season_number: 1 }, { season_number: 2 }] }
 const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1')
     if (request.headers['x-janus-application-id'] !== 'fixture-app' || request.headers['x-janus-api-key'] !== 'fixture-key') {
@@ -33,7 +34,7 @@ const server = createServer((request, response) => {
     if (url.pathname === '/gateway/tmdb-v3/search/tv') {
         if (url.searchParams.get('query') === 'Cancel Show') {
             setTimeout(() => response.end('{"results":[]}'), 1500).unref()
-        } else response.end(JSON.stringify({ results: [series] }))
+        } else response.end(JSON.stringify({ results: [url.searchParams.get('query') === multiSeason.name ? multiSeason : series] }))
     }
     else if (url.pathname === '/gateway/tmdb-v3/search/movie') response.end('{"results":[]}')
     else if (url.pathname === '/gateway/tmdb-v3/tv/21') {
@@ -42,6 +43,16 @@ const server = createServer((request, response) => {
         }, {
             id: 91, season_number: 1, episode_number: 2, name: 'Second Episode', air_date: '2020-01-08',
         }] } }))
+    } else if (url.pathname === '/gateway/tmdb-v3/tv/22') {
+        response.end(JSON.stringify({ ...multiSeason, episode_groups: { results: [{ id: 'alternate-dvd', name: 'DVD cut', type: 3 }] },
+            'season/1': { episodes: [{ id: 101, season_number: 1, episode_number: 1, name: 'First Aired' }] },
+            'season/2': { episodes: [{ id: 102, season_number: 2, episode_number: 1, name: 'Second Aired' }] },
+        }))
+    } else if (url.pathname === '/gateway/tmdb-v3/tv/episode_group/alternate-dvd') {
+        response.end(JSON.stringify({ groups: [
+            { order: 0, episodes: [{ id: 103, order: 0, season_number: 1, name: 'First DVD' }] },
+            { order: 1, episodes: [{ id: 104, order: 0, season_number: 2, name: 'Second DVD' }] },
+        ] }))
     } else response.writeHead(404).end('{}')
 })
 
@@ -94,6 +105,7 @@ try {
     await mkdir(path.join(media, 'Cancel'))
     await mkdir(path.join(media, 'Sequence'))
     await mkdir(path.join(media, 'Failure'))
+    await mkdir(path.join(media, 'Orders'))
     await writeFile(path.join(media, input), 'media fixture')
     await writeFile(path.join(media, ignored), 'unselected fixture')
     await writeFile(path.join(media, 'Separate', 'Other.Show.S02E03.mkv'), 'other folder fixture')
@@ -103,6 +115,9 @@ try {
     }
     await writeFile(path.join(media, 'Sequence', 'Unselected.S01E07.mkv'), 'other group')
     await writeFile(path.join(media, failureInput), 'original file')
+    for (const season of [1, 2]) {
+        await writeFile(path.join(media, 'Orders', `Orchard.Show.S0${season}E01.mkv`), 'episode order fixture')
+    }
     if (process.env.EPISORT_SMOKE_REMOTE === '1') sftp = await serverFixture(media)
     const workspaceSettings = sftp ? [
         'workspace.kind=sftp',
@@ -346,6 +361,30 @@ try {
         await firstRow.getByText('Example Show - S01E01 - First Episode.mkv', { exact: true }).waitFor()
         await page.getByRole('row').filter({ hasText: 'Example.Show.S01E06.mkv' })
             .getByText('Example Show - S01E02 - Second Episode.mkv', { exact: true }).waitFor()
+        await page.locator('.workspace-chip').click()
+        await page.getByRole('dialog', { name: 'Choose a folder' }).getByRole('button', { name: /Parent/u }).click()
+        await page.getByRole('button', { name: /^Orders ›$/u }).click()
+        await page.getByRole('button', { name: 'Select folder', exact: true }).click()
+        const seasonOne = page.locator('.table-row').filter({ hasText: 'Orchard.Show.S01E01.mkv' })
+        const seasonTwo = page.locator('.table-row').filter({ hasText: 'Orchard.Show.S02E01.mkv' })
+        await seasonOne.getByText('Orchard Show - S01E01 - First Aired.mkv', { exact: true }).waitFor()
+        await seasonTwo.getByRole('checkbox').check()
+        await seasonTwo.getByRole('button', { name: 'Orchard.Show.S02E01.mkv', exact: true }).click()
+        const episodeOrder = page.getByLabel('TMDB episode order')
+        await episodeOrder.selectOption('alternate-dvd')
+        await seasonTwo.getByText('Orchard Show - S02E01 - Second Aired.mkv', { exact: true }).waitFor()
+        await page.getByRole('button', { name: 'Apply to checked files (1)', exact: true }).click()
+        await seasonTwo.getByText('Orchard Show - S02E01 - Second DVD.mkv', { exact: true }).waitFor()
+        await seasonOne.getByText('Orchard Show - S01E01 - First Aired.mkv', { exact: true }).waitFor()
+        await page.locator('.top-actions').getByRole('button', { name: 'Review plan' }).click()
+        await page.locator('.plan-row').getByText(/First Aired\.mkv$/u).waitFor()
+        await page.locator('.plan-row').getByText(/Second DVD\.mkv$/u).waitFor()
+        assert.equal(await readFile(path.join(media, 'Orders', 'Orchard.Show.S02E01.mkv'), 'utf8'), 'episode order fixture')
+        await page.getByRole('button', { name: 'Back', exact: true }).click()
+        await seasonTwo.getByRole('button', { name: 'Orchard.Show.S02E01.mkv', exact: true }).click()
+        await page.getByRole('button', { name: 'Apply to this group (2)', exact: true }).click()
+        await seasonOne.getByText('Orchard Show - S01E01 - First DVD.mkv', { exact: true }).waitFor()
+        await seasonTwo.getByText('Orchard Show - S02E01 - Second DVD.mkv', { exact: true }).waitFor()
         await page.locator('.top-actions').getByRole('button', { name: 'Reset', exact: true }).click()
         await page.waitForFunction(async () => !(await window.episort.workspace()).inputSelected)
         await assert.rejects(() => page.evaluate(() => window.episort.scan()), /INPUT_FOLDER_REQUIRED/u)

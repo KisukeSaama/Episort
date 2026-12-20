@@ -8,6 +8,7 @@ import { ScanTable } from './scan.tsx'
 import { WorkspaceTree } from './workspace-tree.tsx'
 import { HistoryTable } from './history.tsx'
 import { groupFor } from '../domain/filename.ts'
+import { choiceForRow, fileChoiceKey } from '../domain/episode-match.ts'
 import { remainingScanRows } from '../domain/run-inventory.ts'
 import { ExactPlan, Execution, IdentityReview } from './review.tsx'
 import logo from '../../assets/branding/episort-logo.png'
@@ -174,25 +175,46 @@ function App() {
         setRows(current => current.map(row => updates.get(row.path) ?? row))
         setPlan(null)
     }
-    function resetManualEpisodes(group: string) {
+    function selectMatch(choice: GroupChoice, details: SeriesDetails, paths?: string[], assignments?: Map<string, number>) {
+        const keys = paths ? paths.map(fileChoiceKey) : [choice.group]
+        const targetPaths = paths && new Set(paths)
+        const replacedFileKeys: string[] = []
         const patches = new Map<string, Partial<MediaRow>>()
         for (const row of rows) {
-            if (row.group === group && row.manualEpisode) patches.set(row.path, { manualEpisode: 0 })
+            if (targetPaths ? !targetPaths.has(row.path) : row.group !== choice.group) continue
+            const previous = choiceForRow(choices, row)
+            const manualEpisode = assignments?.get(row.path)
+            if (manualEpisode !== undefined) patches.set(row.path, { manualEpisode })
+            else if (row.manualEpisode && (previous?.identity.id !== choice.identity.id
+                || previous.identity.kind !== choice.identity.kind || previous.episodeGroup !== choice.episodeGroup
+                || previous.order !== choice.order)) patches.set(row.path, { manualEpisode: 0 })
+            if (!paths) replacedFileKeys.push(fileChoiceKey(row.path))
         }
         if (patches.size) updateRows(patches)
-    }
-    function selectMatch(choice: GroupChoice, details: SeriesDetails) {
-        const current = choices.get(choice.group)
-        if (current?.identity.id !== choice.identity.id || current.identity.kind !== choice.identity.kind
-            || current.episodeGroup !== choice.episodeGroup) resetManualEpisodes(choice.group)
-        setChoices(current => new Map(current).set(choice.group, choice))
-        setMatchDetails(current => new Map(current).set(choice.group, details))
+        setChoices(current => {
+            const next = new Map(current)
+            for (const key of replacedFileKeys) next.delete(key)
+            for (const key of keys) next.set(key, { ...choice, group: key })
+            return next
+        })
+        setMatchDetails(current => {
+            const next = new Map(current)
+            for (const key of replacedFileKeys) next.delete(key)
+            for (const key of keys) next.set(key, details)
+            return next
+        })
         setPlan(null)
     }
-    function clearMatch(group: string) {
-        resetManualEpisodes(group)
-        setChoices(current => { const result = new Map(current); result.delete(group); return result })
-        setMatchDetails(current => { const result = new Map(current); result.delete(group); return result })
+    function clearMatch(row: MediaRow) {
+        const pathKey = fileChoiceKey(row.path)
+        const key = choices.has(pathKey) ? pathKey : row.group
+        const patches = new Map<string, Partial<MediaRow>>()
+        for (const item of rows) {
+            if (item.manualEpisode && choiceForRow(choices, item)?.group === key) patches.set(item.path, { manualEpisode: 0 })
+        }
+        if (patches.size) updateRows(patches)
+        setChoices(current => { const result = new Map(current); result.delete(key); return result })
+        setMatchDetails(current => { const result = new Map(current); result.delete(key); return result })
         setPlan(null)
     }
     async function approvePattern() {
@@ -200,10 +222,10 @@ function App() {
         await act(async () => {
             const validated = JSON.parse(await api.validatePattern(scan.id, JSON.stringify([...edits.current.values()]))) as ReviewResult
             setReview(validated); setRows(validated.rows); setOmitted([])
-            const groups = new Set(validated.rows.map(row => row.group))
+            const groups = new Set(validated.rows.flatMap(row => [row.group, fileChoiceKey(row.path)]))
             const applicable = new Map([...choices].filter(([group]) => groups.has(group)))
             setChoices(applicable)
-            if (validated.rows.some(row => !row.ignored && !applicable.has(row.group))) {
+            if (validated.rows.some(row => !row.ignored && !choiceForRow(applicable, row))) {
                 setPhase('identities')
                 return
             }
@@ -388,8 +410,8 @@ function App() {
                                 <Button onClick={() => setLastExecution(null)}>{l('Dismiss', 'Fermer')}</Button>
                             </div>
                         </section>}
-                        <ScanTable scan={scan} rows={rows} selected={selected} select={setSelected} update={updateRow}
-                            choices={choices} details={matchDetails} selectMatch={selectMatch} clearMatch={clearMatch} updateRows={updateRows}
+                        <ScanTable key={scan?.id} scan={scan} rows={rows} selected={selected} select={setSelected} update={updateRow}
+                            choices={choices} details={matchDetails} selectMatch={selectMatch} clearMatch={clearMatch}
                             workflow={workflowBanner} remote={preferences?.workspace === 'sftp'} l={l} t={t} />
                         {!!rows.length && <p className="muted">{l('Review the groups, seasons, episodes and ignored files before validating.', 'Vérifiez les groupes, saisons, épisodes et fichiers ignorés avant de valider.')}</p>}
                     </>}

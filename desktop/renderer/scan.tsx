@@ -2,7 +2,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { ReleaseTag } from '../domain/release-tags.ts'
 import type { Candidate, Episode, GroupChoice, MediaRow, ScanMatch, ScanResult, SeriesDetails } from '../shared/model.ts'
-import { indexEpisodes, matchEpisodes, nameDestination } from '../domain/episode-match.ts'
+import { choiceForRow, indexEpisodes, matchEpisodes, nameDestination } from '../domain/episode-match.ts'
 import { parseFilename } from '../domain/filename.ts'
 import { Button, Empty, Field, Modal, VirtualRows, bytes } from './components.tsx'
 import { CandidatePicker } from './review.tsx'
@@ -61,11 +61,12 @@ function InlineCell({ label, display, value, apply }: {
     </span>
 }
 
-export function ScanTable({ scan, rows, selected, select, update, updateRows, choices, details, selectMatch, clearMatch, workflow, remote, l, t }: {
+export function ScanTable({ scan, rows, selected, select, update, choices, details, selectMatch, clearMatch, workflow, remote, l, t }: {
     scan: ScanResult | null; rows: MediaRow[]; selected: string | null; select: (path: string | null) => void
     update: (path: string, patch: Partial<MediaRow>) => void; choices: Map<string, GroupChoice>
-    updateRows: (patches: Map<string, Partial<MediaRow>>) => void
-    details: Map<string, SeriesDetails>; selectMatch: (choice: GroupChoice, details: SeriesDetails) => void; clearMatch: (group: string) => void
+    details: Map<string, SeriesDetails>
+    selectMatch: (choice: GroupChoice, details: SeriesDetails, paths?: string[], assignments?: Map<string, number>) => void
+    clearMatch: (row: MediaRow) => void
     workflow: ReactNode; remote: boolean; l: Localize; t: Translate
 }) {
     const table = useTableWidths('scan', columnWidths)
@@ -74,15 +75,17 @@ export function ScanTable({ scan, rows, selected, select, update, updateRows, ch
     const [statusFilter, setStatusFilter] = useState('all')
     const [checked, setChecked] = useState(new Set<string>())
     const [sequence, setSequence] = useState<Episode[] | null>(null)
+    const [pendingMatch, setPendingMatch] = useState<{ choice: GroupChoice; details: SeriesDetails } | null>(null)
     const anchor = useRef<string | null>(null)
     const deferredQuery = useDeferredValue(query)
     const batch = useMemo(() => new Map(scan?.matches?.map(entry => [entry.group, entry])), [scan])
     const previews = useMemo(() => {
-        const indexes = new Map([...details].map(([group, detail]) => [group, indexEpisodes(detail.episodes)]))
+        const indexes = new Map([...new Set(details.values())].map(detail => [detail, indexEpisodes(detail.episodes)]))
         const duplicateCounts = new Map<string, number>()
         const result = new Map<string, { proposed: string; status: RowStatus; candidate: Candidate | null | undefined; episodes: Episode[]; destination: string; alert: boolean }>(rows.map(row => {
-            const choice = choices.get(row.group)
-            const index = indexes.get(row.group)
+            const choice = choiceForRow(choices, row)
+            const detail = choice && details.get(choice.group)
+            const index = detail && indexes.get(detail)
             const mark = batch.get(row.group)
             const candidate = choice?.identity ?? mark?.candidate
             const episodes = choice && index && choice.identity.kind === 'series' ? matchEpisodes(row, choice, index) : []
@@ -105,7 +108,7 @@ export function ScanTable({ scan, rows, selected, select, update, updateRows, ch
         const stats = { series: 0, movie: 0, unknown: 0, ignored: 0, warnings: 0, conflicts: 0, toProcess: 0 }
         for (const row of rows) {
             const preview = previews.get(row.path)!
-            const kind = choices.get(row.group)?.identity.kind ?? row.kind
+            const kind = choiceForRow(choices, row)?.identity.kind ?? row.kind
             if (preview.status === 'ignored') stats.ignored++
             else if (kind !== 'extra') stats[kind]++
             if (preview.alert) stats.warnings++
@@ -122,21 +125,27 @@ export function ScanTable({ scan, rows, selected, select, update, updateRows, ch
             const matchesStatus = statusFilter === 'all' || statusFilter === status || (statusFilter === 'conflicts' && status === 'conflict')
                 || (statusFilter === 'alerts' && preview.alert)
                 || (statusFilter === 'toProcess' && toProcess(status))
-            const kind = choices.get(row.group)?.identity.kind ?? row.kind
+            const kind = choiceForRow(choices, row)?.identity.kind ?? row.kind
             return (filter === 'all' || kind === filter && !ignored(row)) && matchesStatus
                 && (!query || [row.path, row.title, row.episodeTitle, preview?.proposed, preview?.candidate?.title]
                     .some(value => value?.toLowerCase().includes(query)))
         })
     }, [rows, deferredQuery, filter, statusFilter, choices, previews])
     const row = selected ? rows.find(item => item.path === selected) : undefined
+    const selectedMatch = row && choiceForRow(choices, row)
+    const selectedDetails = selectedMatch && details.get(selectedMatch.group)
     const sequenceTargets = useMemo(() => checked.size > 0 ? rows.filter(item =>
         checked.has(item.path) && !ignored(item)) : [], [checked, rows])
     const sequenceGroupTargets = sequenceTargets.filter(item => item.group === row?.group)
-    function assignSequence(targets: MediaRow[], anchor: MediaRow, episodes: Episode[]) {
-        updateRows(new Map(targets.map((target, index) => [target.path, {
-            title: anchor.title, kind: 'series', manualEpisode: episodes[index]!.id,
-        }])))
+    function assignSequence(targets: MediaRow[], episodes: Episode[]) {
+        if (!selectedMatch || !selectedDetails) return
+        selectMatch(selectedMatch, selectedDetails, targets.map(target => target.path),
+            new Map(targets.map((target, index) => [target.path, episodes[index]!.id])))
         setSequence(null)
+    }
+    function applyMatch(choice: GroupChoice, details: SeriesDetails) {
+        if (sequenceGroupTargets.length < sequenceTargets.length) setPendingMatch({ choice, details })
+        else selectMatch(choice, details, sequenceTargets.length ? sequenceTargets.map(target => target.path) : undefined)
     }
     const visibleSelectable = displayed.filter(item => !ignored(item))
     function check(path: string, value: boolean, range: boolean) {
@@ -203,7 +212,7 @@ export function ScanTable({ scan, rows, selected, select, update, updateRows, ch
                     : l('No files remain in this scan', 'Aucun fichier restant dans cette analyse')} />}
                 {!!displayed.length && <VirtualRows rows={displayed} itemKey={item => item.path} label={l('Scan results', 'Résultats de l’analyse')} render={(item, offset, index) => {
                     const preview = previews.get(item.path)!
-                    const chosen = choices.get(item.group)
+                    const chosen = choiceForRow(choices, item)
                     const mark = batch.get(item.group)
                     const season = preview.episodes[0]?.season ?? item.season
                     const numbers = preview.episodes.length ? preview.episodes.map(entry => entry.number) : item.episodes
@@ -251,28 +260,39 @@ export function ScanTable({ scan, rows, selected, select, update, updateRows, ch
                     </div>
                 }} />}
             </div>
-            {row && <RowDetail key={row.path} row={row} match={choices.get(row.group)} detail={details.get(row.group)} mark={batch.get(row.group)}
+            {row && <RowDetail key={row.path} row={row} match={selectedMatch} detail={selectedDetails} mark={batch.get(row.group)}
                 proposed={previews.get(row.path)?.proposed ?? ''} update={patch => update(row.path, patch)}
                 sequenceSize={sequenceTargets.length} sequenceMinimum={sequenceGroupTargets.length || sequenceTargets.length} applySequence={episodes => {
                     if (sequenceGroupTargets.length < sequenceTargets.length) setSequence(episodes)
-                    else if (episodes.length >= sequenceTargets.length) assignSequence(sequenceTargets, row, episodes)
+                    else if (episodes.length >= sequenceTargets.length) assignSequence(sequenceTargets, episodes)
                 }}
-                apply={(choice, detail) => selectMatch(choice, detail)} clear={() => clearMatch(row.group)}
+                groupSize={rows.filter(item => item.group === row.group && !ignored(item)).length}
+                apply={applyMatch} clear={() => clearMatch(row)}
                 close={() => select(null)} remote={remote} l={l} t={t} />}
             {!row && <aside className="widget detail-panel"><div className="empty-detail">
                 <Empty title={t('tmdb.noFileSelected')} hint={l('Select a file to see its match and destination.', 'Sélectionnez un fichier pour voir sa correspondance et sa destination.')} />
             </div></aside>}
         </div>
-        {row && sequence && <Modal title={l('Checked files span several groups', 'Les fichiers cochés appartiennent à plusieurs groupes')}
-            close={() => setSequence(null)}>
-            <p>{l(`Assign the episode sequence from ${row.title} to all checked files or only to those in its group.`,
-                `Attribuer la suite d’épisodes de ${row.title} à tous les fichiers cochés ou uniquement à ceux de son groupe.`)}</p>
+        {row && (sequence || pendingMatch) && <Modal title={l('Checked files span several groups', 'Les fichiers cochés appartiennent à plusieurs groupes')}
+            close={() => { setSequence(null); setPendingMatch(null) }}>
+            <p>{sequence ? l(`Assign the episode sequence from ${row.title} to all checked files or only to those in its group.`,
+                `Attribuer la suite d’épisodes de ${row.title} à tous les fichiers cochés ou uniquement à ceux de son groupe.`)
+                : l('Apply this TMDB match and episode order to all checked files or limit the change to this group.',
+                    'Appliquer cette correspondance TMDB et cet ordre à tous les fichiers cochés ou limiter la modification à ce groupe.')}</p>
             <div className="actions">
-                <Button disabled={sequence.length < sequenceTargets.length} onClick={() => assignSequence(sequenceTargets, row, sequence)}>
+                <Button disabled={!!sequence && sequence.length < sequenceTargets.length} onClick={() => {
+                    if (sequence) assignSequence(sequenceTargets, sequence)
+                    else if (pendingMatch) selectMatch(pendingMatch.choice, pendingMatch.details, sequenceTargets.map(target => target.path))
+                    setPendingMatch(null)
+                }}>
                     {l(`Apply to all ${sequenceTargets.length}`, `Appliquer aux ${sequenceTargets.length} fichiers`)}
                 </Button>
-                <Button disabled={!sequenceGroupTargets.length || sequence.length < sequenceGroupTargets.length}
-                    onClick={() => assignSequence(sequenceGroupTargets, row, sequence)}>
+                <Button disabled={!sequenceGroupTargets.length || !!sequence && sequence.length < sequenceGroupTargets.length}
+                    onClick={() => {
+                        if (sequence) assignSequence(sequenceGroupTargets, sequence)
+                        else if (pendingMatch) selectMatch(pendingMatch.choice, pendingMatch.details, sequenceGroupTargets.map(target => target.path))
+                        setPendingMatch(null)
+                    }}>
                     {l('Limit to this group', 'Limiter à ce groupe')}
                 </Button>
             </div>
@@ -284,15 +304,16 @@ export function ScanTable({ scan, rows, selected, select, update, updateRows, ch
     </>
 }
 
-function RowDetail({ row, match, detail, mark, proposed, update, sequenceSize, sequenceMinimum, applySequence, apply, clear, close, remote, l, t }: {
+function RowDetail({ row, match, detail, mark, proposed, update, sequenceSize, sequenceMinimum, groupSize, applySequence, apply, clear, close, remote, l, t }: {
     row: MediaRow; match: GroupChoice | undefined; detail: SeriesDetails | undefined; mark: ScanMatch | undefined; proposed: string
     update: (patch: Partial<MediaRow>) => void; apply: (choice: GroupChoice, detail: SeriesDetails) => void
-    sequenceSize: number; sequenceMinimum: number; applySequence: (episodes: Episode[]) => void
+    sequenceSize: number; sequenceMinimum: number; groupSize: number; applySequence: (episodes: Episode[]) => void
     clear: () => void; close: () => void; remote: boolean; l: Localize; t: Translate
 }) {
     const [error, setError] = useState<unknown>(null)
     const [picker, setPicker] = useState(false)
     const [loading, setLoading] = useState(false)
+    const [pendingOrder, setPendingOrder] = useState<string | null>(null)
     const [firstEpisode, setFirstEpisode] = useState(0)
     const [episodeInput, setEpisodeInput] = useState(row.episodes.join(', '))
     const [tags, setTags] = useState<ReleaseTag[]>([])
@@ -314,6 +335,7 @@ function RowDetail({ row, match, detail, mark, proposed, update, sequenceSize, s
             const order = detail?.groups.find(item => item.id === group)?.order ?? 'aired'
             const fresh = await api.details(candidate, order, group)
             apply({ group: row.group, identity: fresh.identity, order, episodeGroup: group }, fresh)
+            setPendingOrder(null)
         } catch (error) { setError(error) } finally { setLoading(false) }
     }
     return <aside className="widget detail-panel" aria-label={l('File details', 'Détails du fichier')}>
@@ -330,14 +352,17 @@ function RowDetail({ row, match, detail, mark, proposed, update, sequenceSize, s
         {!match && mark?.error && <p className="error">{errorMessage(mark.error, l)}</p>}
         <div className="actions">
             <Button disabled={loading} onClick={() => setPicker(true)}>{t('tmdb.searchForMatch')}</Button>
-            <Button disabled={loading || !candidate || !!match} onClick={() => { if (candidate) void applyCandidate(candidate) }}>{t('tmdb.apply')}</Button>
             <Button disabled={loading || !match} onClick={clear}>{t('scan.context.resetMatch')}</Button>
         </div>
-        {match?.identity.kind === 'series' && !!detail?.groups.length && <Field label={t('scan.column.order')}>
-            <select value={match.episodeGroup} disabled={loading} onChange={event => void applyCandidate(match.identity, event.target.value)}>
+        {match?.identity.kind === 'series' && !!detail?.groups.length && <Field label={l('TMDB episode order', 'Ordre des épisodes TMDB')}>
+            <select value={pendingOrder ?? match.episodeGroup} disabled={loading} onChange={event => setPendingOrder(event.target.value)}>
                 {detail.groups.map(group => <option value={group.id} key={group.id}>{group.id ? group.name : t('tmdb.episodeGroup.default')}</option>)}
             </select>
         </Field>}
+        <Button disabled={loading || !candidate || ignored(row)} onClick={() => {
+            if (candidate) void applyCandidate(candidate, pendingOrder ?? match?.episodeGroup ?? '')
+        }}>{sequenceSize ? l(`Apply to checked files (${sequenceSize})`, `Appliquer aux fichiers cochés (${sequenceSize})`)
+            : l(`Apply to this group (${groupSize})`, `Appliquer à ce groupe (${groupSize})`)}</Button>
         {!!episodes.length && <Field label={t('scan.column.episode')}>
             <select value={row.manualEpisode ?? 0} onChange={event => update({ manualEpisode: Number(event.target.value) })}>
                 <option value={0}>{l('Detected episode', 'Épisode détecté')}</option>
