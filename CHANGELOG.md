@@ -4,7 +4,84 @@ All notable changes to Episort are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
 ### Changed
+
+- The analysis is a workbench again: every file in one table, filled in while
+  TMDB answers, with its detail panel always beside it, counters that filter
+  (series, films, matched, to review, conflicts, warnings, ignored) and the
+  five numbered steps at the top. The titles with their posters are the other
+  view of the same analysis, and the last view used is remembered.
+- Choosing folders or files starts the analysis at once. Adding more to it
+  keeps every correction already made.
+- Titles to settle no longer stand in the way: "Resolve now" asks them one at
+  a time and comes back to the table. Without an answer their files stay put.
+- Series and films are analysed together: the Series / Films mode is gone.
+  When both are present, one line offers to leave one kind out.
+- When a name does not tell a film from a series, both are searched on TMDB and
+  the question asks "film or series?". `(500) Days of Summer (2009)` is read as
+  a film, and searching for another title always covers films and series.
+- Titles made of digits (`1923`, `1917`, `24`) are searched as titles instead
+  of TMDB numbers, and no longer read as a year. The TMDB number has its own
+  field.
+- Editing the title, season, year or kind of a checked file applies to every
+  checked file, and a double click on a file name plays the video.
+- From the table, the plan opens on every exact path.
+- Ctrl+1, Ctrl+2 and Ctrl+3 open Sort, History and Settings, as in the Java
+  version.
+- Dependencies are up to date: Vite 8 (Rolldown, Oxc and Lightning CSS
+  minifiers) with electron-vite 6, TypeScript 7 (native compiler), ssh2 2
+  (post-quantum `mlkem768x25519-sha256` key exchange when both ends support
+  it, plain `zlib` compression no longer offered by default, Pageant agent support
+  removed upstream), and the latest minor releases of the others.
+  `@types/node` stays on 24.x to match Node 24 and Electron 45. semver is
+  forced to 7.8.6 or later (GHSA-rfgr-cjwv-66j6, ReDoS) under
+  electron-updater, which still pins 7.7.
+- Connecting to a server no longer locks out this computer: local folders and
+  files can be added, dropped and analysed while the server stays connected.
+  Ctrl+O always opens local folders and Ctrl+Alt+O the server browser. An
+  analysis still holds one side only: choosing the other replaces it.
+- Play works for the files of a server: the video is streamed over SFTP to the
+  system player, with seeking, and nothing is copied first.
+- A folder holding one series or film (`[Group] Show (Season 1) [1080p]`,
+  `Show/Season 1`) is sorted beside itself, no longer inside itself, and is
+  removed once empty. Folders of mixed media are still sorted in place.
+- An episode title that makes a path too long for the system is shortened at a
+  word instead of blocking the file. When that is not enough, the question
+  offers another destination, as it does for a file on another drive.
+- "Path too long" follows the system holding the files: folders on a server
+  are no longer held to the 259 characters of Windows.
+- SFTP: a request made just as the server connection closes reports the
+  lost connection like any other, rather than an unexpected error.
+- Library names are guaranteed compatible with Plex and Jellyfin: series
+  and films carry their year (`Series (2008)/Season 01/Series (2008) -
+  S01E01 - Title.mkv`, `Film (2020)/Film (2020).mkv`), specials go to
+  `Season 00`, multi-episode files read `S01E02-E03`, `:` becomes ` - ` and
+  accents are kept. Decorative symbols (`♡`, `★`, emoji) are left out.
+  Absolute order names the aired season, episode and title
+  of the same episode. Episodes that do not follow each other are asked
+  about. A library sorted by an earlier version is still recognised, so
+  sorting again never files a second copy.
+- Windows: stop shipping the portable executable. Episort now installs per
+  user with a one-click installer (no administrator rights, no questions),
+  starts when installed, and updates itself from GitHub Releases: at launch it
+  installs a waiting update right away, and while it runs it offers a restart
+  button when one is downloaded. Updates never interrupt file operations.
+  Linux gains an AppImage that updates itself the same way; deb and rpm stay.
+- A `v*` tag on `main` matching `package.json` publishes one GitHub release
+  with every installer and the update metadata.
+- Series files carry their year into their group: `Doctor.Who.1963` and
+  `Doctor.Who.2005` are two shows, and the year in the name now matches the
+  series of that year on its own, even beside a TMDB entry without a date.
+  The groups step says "8 series ready to sort" or "3 films ready to sort",
+  and "What was sorted" shows each library folder with its year.
+- The last local folder is only remembered: Episort no longer opens it at
+  launch nor blocks the window when it is missing. The welcome offers to
+  analyse it again while it exists.
+- The file engine (files, SFTP, TMDB, journal) runs in its own background
+  process so the window stays responsive; TMDB matching streams after the
+  scan rows appear. The theme always follows the system.
 
 - Migrate the desktop application and native packages to strict TypeScript,
   Electron, React and Vite. Existing settings, run events and eligible
@@ -35,6 +112,13 @@ All notable changes to Episort are documented in this file.
   volume and the folders below it, never an absolute path, and is resolved
   under the workspace root; with no workspace connected the settings screen
   opens instead.
+
+### Fixed
+
+- Duplicates of the same episode or film in three copies or more, or already in
+  the library, no longer stop the sort with a file conflict: once a copy is set
+  aside, the remaining questions compare the copies that stay. "Keep best
+  quality" compares them again after each choice.
 
 ## [0.2.0] - 2026-08-13
 

@@ -2,29 +2,32 @@
   "name": "episort",
   "productName": "Episort",
   "desktopName": "com.episort.desktop.desktop",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
-  "description": "Review and organize a local or SFTP media workspace",
+  "description": "Rename and sort TV episodes and films for Plex and Jellyfin",
+  "license": "MIT",
   "author": "Episort contributors",
   "homepage": "https://github.com/KisukeSaama/Episort",
   "type": "module",
   "main": "dist/main/index.js",
-  "engines": { "node": ">=24 <25" },
+  "engines": {
+    "node": ">=24 <25"
+  },
   "scripts": {
     "dev": "electron-vite dev",
     "typecheck": "tsc --noEmit",
     "test": "node --disable-warning=ExperimentalWarning --experimental-transform-types --test desktop/test/*.test.ts",
     "build": "npm run typecheck && electron-vite build",
     "package": "npm run build && electron-builder --publish never",
+    "package:smoke": "electron-builder --dir --publish never -c.electronFuses.enableNodeCliInspectArguments=true -c.extraMetadata.episortSmokeBuild=true -c.directories.output=artifacts-smoke",
     "smoke": "node --experimental-strip-types desktop/test/smoke.ts",
     "profile": "node --experimental-strip-types desktop/test/profile.ts"
   },
   "dependencies": {
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "ssh2": "^1.17.0"
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
     "@playwright/test": "^1.66.1",
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
@@ -32,11 +35,16 @@
     "@types/ssh2": "^1.15.6",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
-    "electron-vite": "^5.0.0",
-    "typescript": "^5.9.3",
-    "vite": "^7.3.8"
+    "electron-vite": "^6.0.0",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ssh2": "^2.0.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4"
   },
   "overrides": {
-    "tar": "8.1.10"
+    "tar": "8.1.10",
+    "semver": "^7.8.6"
   }
 }
