@@ -1,0 +1,93 @@
+appId: com.episort.desktop
+productName: Episort
+asar: true
+npmRebuild: false
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+directories:
+  output: artifacts
+files:
+  - dist/**/*
+  - package.json
+extraResources:
+  - from: assets/janus-client.properties
+    to: janus-client.properties
+protocols:
+  - name: Episort
+    schemes:
+      - episort
+# Releases and electron-updater metadata (latest.yml, latest-linux.yml, latest-mac.yml) live on GitHub Releases.
+publish:
+  provider: github
+  owner: KisukeSaama
+  repo: Episort
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  # Release builds refuse --inspect. Playwright needs it, so CI smoke-tests a twin build made by
+  # `npm run package:smoke` (artifacts-smoke/), identical except for this fuse and the episortSmokeBuild mark that turns
+  # on its test seams (desktop/main/test-seams.ts). Never ship a build from artifacts-smoke/.
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+win:
+  icon: assets/branding/episort-logo.ico
+  target:
+    - target: nsis
+      arch: x64
+  signExecutable: false
+# One-click, per-user install like Discord: no admin rights, no questions, starts when done.
+# The per-user install registers episort:// under HKCU only.
+nsis:
+  oneClick: true
+  perMachine: false
+  allowToChangeInstallationDirectory: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  # The small progress window: Episort icon and one line in English or French (Windows display language).
+  installerIcon: assets/branding/episort-logo.ico
+  uninstallerIcon: assets/branding/episort-logo.ico
+  installerHeaderIcon: assets/branding/episort-logo.ico
+  installerLanguages: [en_US, fr_FR]
+  include: assets/installer/installer.nsh
+  artifactName: ${productName}-${version}-windows-${arch}-setup.${ext}
+# macOS without an Apple Developer certificate. One universal bundle (arm64 + x64): no native module ships, so the
+# merge is only Electron's own binaries, and one zip serves every Mac. identity "-" signs the whole bundle ad hoc
+# (Apple Silicon refuses unsigned code) after the fuses are flipped; no hardened runtime, no notarisation.
+# The zip and latest-mac.yml (with its SHA-512) feed Episort's own updater (desktop/main/mac-update.ts), since
+# Squirrel.Mac refuses unsigned updates; the dmg is for the first install. electron-builder builds the .icns from the
+# 1024 px png and writes CFBundleURLTypes for episort:// from protocols above.
+mac:
+  icon: assets/branding/episort-logo-1024.png
+  category: public.app-category.utilities
+  target:
+    - target: dmg
+      arch: universal
+    - target: zip
+      arch: universal
+  identity: '-'
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  notarize: false
+  minimumSystemVersion: '12.0'
+dmg:
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+  sign: false
+  writeUpdateInfo: false
+linux:
+  category: Utility
+  syncDesktopName: true
+  icon: assets/branding/episort-logo-1024.png
+  maintainer: Episort contributors <maintainers@episort.invalid>
+  target:
+    - target: AppImage
+      arch: x64
+    - target: deb
+      arch: x64
+    - target: rpm
+      arch: x64
+  desktop:
+    entry:
+      MimeType: x-scheme-handler/episort;

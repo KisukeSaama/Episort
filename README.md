@@ -1,167 +1,255 @@
+<div align="center">
+
+<img src="assets/branding/episort-logo-1024.png" alt="Episort" width="160">
+
 # Episort
 
-Episort is a Windows-first JavaFX desktop app that organizes TV series and movies for a Plex-style library. It scans a working directory, parses file names with deterministic rules, resolves titles against TMDB, and prepares a file operation plan that must be validated before anything is moved.
+**Your episodes and films, sorted. Nothing moves until you say so.**
 
-The pipeline is fully deterministic: the same folder always produces the same plan. No model and no guesswork you cannot inspect. Metadata requests are routed through the Janus gateway to TMDB.
+Episort, from *episode* + *sort*, turns a folder of downloads into a clean, Plex-style library. It reads the
+file names, identifies each series and film on TMDB, asks you only about what it cannot decide, shows you the
+exact result, and then moves the files. Local folders and SFTP servers, Windows, macOS and Linux, English and French.
+
+[Install](#install) · [How it works](#how-it-works) · [Features](#features) · [FAQ](#faq) · [Docs](#documentation) · [Contributing](#contributing)
+
+![Electron](https://img.shields.io/badge/desktop-Electron%20%C2%B7%20React-blue)
+![TypeScript](https://img.shields.io/badge/code-strict%20TypeScript-3178c6)
+![TMDB](https://img.shields.io/badge/metadata-TMDB-01b4e4)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-success)
+
+</div>
+
+---
+
+## Why Episort?
+
+A downloads folder mixes several shows, release-group names, `1x01` and `S01E01`, absolute anime numbering,
+films, samples and duplicates. Sorting it by hand is slow, and scripts that rename everything at once get the
+order or the show wrong and leave you guessing what they did.
+
+Episort does the tedious part and keeps every decision visible: it never assumes a folder holds one show, it
+asks one clear question at a time when a title is ambiguous, and it shows the folders as they will look before a
+single file moves. Every sort can be restored.
+
+| Without Episort | With Episort |
+|---|---|
+| Rename files one by one, look up episode titles by hand | Titles, seasons and episode names come from TMDB |
+| `1x01`, `S01E01`, `- 01 -` and absolute numbers mixed together | One parser understands them, aired, DVD and absolute orders included |
+| A script renames everything and you hope it was right | You validate the groups, then the exact plan, then it sorts |
+| Duplicates pile up, or the wrong copy gets deleted | Both copies compared side by side; the better one is suggested, never forced |
+| A mistake means renaming everything back | One click restores the files where they were |
+| A server means copying everything to your PC first | Folders on an SFTP server are sorted in place, on the server |
 
 ## How it works
 
-1. **Scan** — walks the input folder and groups files into likely series, likely movies, and unknowns.
-2. **Analyse** — a rule-based parser extracts series, season, episode, title, year, and release noise from each file name (`SxxExx`, `NxNN`, absolute numbering, date-based episodes, folder-derived season and series).
-3. **TMDB matches** — TMDB is the source of truth for canonical titles, years, and episode names, across aired, DVD, and absolute orders.
-4. **Identity review** — one line per detected group, with the identity that will name its files. Correcting a group of twenty-five files costs one click, the same as correcting one.
-5. **Plan review** — every source → destination is shown before anything happens. Conflicts, duplicates, and unsafe Windows paths block the run.
-6. **Apply** — file operations stay inside the configured workspace, and every run is journalled so an interrupted execution can be recovered.
+```text
+  your folder          Episort                         TMDB
+ ┌───────────┐   ┌──────────────────────────┐   ┌───────────────┐
+ │ downloads │──▶│ 1. read the file names    │──▶│ titles,       │
+ │ (local or │   │ 2. ask what is ambiguous  │◀──│ seasons,      │
+ │  SFTP)    │   │ 3. you validate the plan  │   │ episodes      │
+ └───────────┘   │ 4. move, journal, restore │   └───────────────┘
+                 └──────────────────────────┘
+```
+
+1. **Choose a folder.** The analysis starts right away. Every file shows in one table with its new name, filled
+   in as TMDB answers; series and films can be sorted together.
+2. **Settle what is left.** Edit any cell, or press *Resolve now* for what Episort cannot decide alone: *The
+   Office* 2005 or 2001, a title TMDB
+   does not know, a duplicate. One at a time, with posters.
+3. **Validate the matches, then the plan.** The plan lists every source and destination path, or reads like your
+   folders after sorting.
+4. **Sort.** Files move into the layout below, the original extension is kept, and the run is journaled so it
+   can be resumed or restored.
+
+```text
+Series Name (2008)/
+  Season 01/
+    Series Name (2008) - S01E02 - Episode Title.mkv
+    Series Name (2008) - S01E03-E04 - First Episode Title.mkv
+  Season 00/
+    Series Name (2008) - S00E01 - Special Title.mkv
+Movie Name (2020)/
+  Movie Name (2020).mp4
+```
+
+Names follow the layout Plex and Jellyfin both read: English TMDB titles, the year of the first episode or the
+release, `Season 00` for specials, and characters Windows or the servers refuse replaced (`Dune: Part Two`
+becomes `Dune - Part Two`). Accents are kept.
+
+<table>
+<tr>
+<td><img src="docs/images/question.png" alt="One question at a time: which The Office is it?"></td>
+<td><img src="docs/images/plan.png" alt="The plan, read as the folders after sorting"></td>
+</tr>
+<tr>
+<td align="center">One question at a time</td>
+<td align="center">The plan, read as your folders after sorting</td>
+</tr>
+</table>
 
 ## Features
 
-- Scans `.avi`, `.mp4`, and `.mkv` files.
-- Handles mixed folders that may contain several series: a file name that contradicts its release folder keeps its own title, so two shows in one folder stay two groups.
-- Uses TMDB search and aired, DVD, and absolute episode orders.
-- Requires two validations: detected groups/patterns, then the exact source → destination plan.
-- Keeps file operations inside the configured working directory.
-- Manual correction at every step: reclassify a row, edit the structured fields, or pick a TMDB match by hand.
+**Understanding the files**
+- `.avi`, `.mp4` and `.mkv`, any mix of shows in one folder, with release tags, years and resolutions ignored
+- Aired, DVD and absolute orders, plus the other episode groups TMDB offers; specials go to `Season 00`
+- Multi-episode files are kept whole as `S01E02-E03` and never treated as a duplicate of one episode
+- A library sorted by an earlier version (no year, `Specials`, films loose in the folder) is recognised, so
+  sorting again never files a second copy
 
-Target layout:
+**Staying in control**
+- Two explicit validations before anything moves: the detected groups, then the exact plan
+- Duplicates show quality, size and date for both copies; local copies go to the Recycle Bin
+- Every sort is journaled: an interrupted run can be reviewed and resumed, a finished one restored
+- Operations never leave the chosen folder
 
-```text
-Series Name in English/
-  Season XX/
-    Series Name in English - SXXEXX - Episode Title in English.original-extension
-```
+**Where your files live**
+- Local folders, and SFTP servers with password or key authentication, host keys pinned on first connection
+- `episort://` links open a folder of the library directly
+- English and French interface; light and dark themes follow the system
 
-## Stack
+**Small and fast**
+- Starts in about **0.2 s**; **12,000 files** analysed in well under a second
+- The plan for 12,000 files is ready in about **0.4 s** locally and under a second over SFTP
+- File work runs outside the window process, so the interface stays smooth during large sorts
 
-- Java 25
-- JavaFX 25
-- Gradle
-- JUnit 5
-- Go 1.26 (Windows single-file release launcher only)
+## Install
 
-## Commands
+Download the latest version from [GitHub Releases](https://github.com/KisukeSaama/Episort/releases).
 
-```bash
-./gradlew run
-./gradlew test
-./gradlew build
-./gradlew portableArchive # Linux also requires dpkg-deb and rpmbuild
-```
+- **Windows x64**: run `Episort-<version>-windows-x64-setup.exe`. It installs for your user only, without
+  administrator rights or questions, and starts when done.
+- **macOS 12 or later (Apple Silicon and Intel)**: open `Episort-<version>-mac-universal.dmg` and drag Episort
+  into **Applications**. The app is not notarised by Apple, so the first launch is refused: open
+  **System Settings → Privacy & Security**, scroll to Security and choose **Open Anyway** for Episort, then
+  confirm (on macOS 14 and earlier, Control-click the app and choose **Open** also works). This is needed once.
+- **Linux AppImage x64**: make it executable and run it.
+- **Debian and Ubuntu x64**: `sudo apt install ./Episort-<version>-linux-amd64.deb`
+- **Fedora and RPM distributions x64**: `sudo dnf install ./Episort-<version>-linux-x86_64.rpm`
 
-On Windows PowerShell:
+The Windows build, the Mac app and the AppImage update themselves from GitHub Releases: at launch, and with a
+restart button when an update arrives while Episort is open. On macOS this needs Episort in **Applications** (or
+another folder you can write to); run from the disk image, it offers to download the new version instead. The
+`.deb` and `.rpm` packages update through new packages.
 
-```powershell
-.\gradlew.bat run
-.\gradlew.bat test
-.\gradlew.bat build
-```
+No account and no API key are needed: TMDB is reached through the Episort service.
 
-## Portable application
+## FAQ
 
-Each portable build includes Java 25, JavaFX, and the complete application. Users
-do not need to install Java separately.
+<details><summary><b>Can Episort delete or lose my files?</b></summary>
 
-Windows:
+Nothing moves before you validate the plan, and the plan lists every source and destination. Duplicate copies
+you choose to discard go to the Recycle Bin on a local folder, and to the `.episort-backups` folder of the
+destination on a network share, which has no Recycle Bin. On an SFTP server they are deleted, and Episort
+asks for a separate confirmation first. Every sort can be restored from History.
+</details>
 
-1. Download `Episort-0.2.0-windows-x64.exe`.
-2. Double-click the downloaded executable.
+<details><summary><b>Can I sort a folder on my NAS through a Windows network share?</b></summary>
 
-Linux Debian/Ubuntu:
+Yes. Add it like any folder: pick it in the dialog, drag it from Explorer, through a mapped drive (`Z:\Séries`) or
+its network path (`\\nas\media\Séries`). Episort recognises both as the same folder. A network share has no
+Recycle Bin, so duplicate copies you choose to discard are set aside in the `.episort-backups` folder of the
+destination instead, and History can put them back. If the share stops responding during a sort, Episort stops
+and you resume from History once the NAS is back. Moving between two shares, or between a share and a local
+disk, is refused rather than copied. Over SSH, use the SFTP connection in Settings instead.
+</details>
 
-```bash
-sudo apt install ./episort_0.2.0-1_amd64.deb
-episort
-```
+<details><summary><b>Windows warns that the app is from an unknown publisher.</b></summary>
 
-Linux Fedora/RHEL:
+The installer is not code-signed yet, so SmartScreen may show "Windows protected your PC". Choose
+**More info**, then **Run anyway**. Download it only from the project's GitHub Releases page.
+</details>
 
-```bash
-sudo dnf install ./episort-0.2.0-1.x86_64.rpm
-episort
-```
+<details><summary><b>macOS says Episort cannot be opened or is from an unidentified developer.</b></summary>
 
-On first launch, the embedded runtime is verified and extracted to
-`%LOCALAPPDATA%\Episort` on Windows or
-`${XDG_DATA_HOME:-~/.local/share}/Episort` on Linux. Later launches reuse that
-private application-data copy. Nothing is written beside the downloaded
-executable.
+Episort is not signed with an Apple Developer certificate yet. After the first refusal, open **System Settings →
+Privacy & Security** and choose **Open Anyway** next to Episort. Updates then install without asking again: each
+one is downloaded from the project's GitHub Releases over HTTPS and checked against the SHA-512 published with
+the release before it replaces the app. If Episort says to move it to Applications, quit it, drag it from the
+disk image into **Applications** and open it from there.
+</details>
 
-The Linux bundle targets x64 glibc-based desktop distributions and expects the
-usual GTK 3 graphical libraries supplied by mainstream Ubuntu, Debian, Fedora,
-and similar desktop installations.
+<details><summary><b>Does it work with anime and absolute numbering?</b></summary>
 
-Build the portable package for the current operating system with:
+Yes. Choose the absolute order for the series; Episort maps each absolute number to its season and episode
+through TMDB, and names the file with that season, episode and title, so Plex and Jellyfin find it in their
+default order.
+</details>
 
-```bash
-./gradlew clean build portableArchive
-```
+<details><summary><b>My files are on a NAS or a seedbox.</b></summary>
 
-The Windows executable, or the Linux `.deb` and `.rpm` packages, are written to
-`build/portable/distributions/`. Native packages must be built on Linux, so the
-repository workflow builds Windows and Linux artifacts independently.
+Connect to it over SFTP from the folder menu. Files are moved with the server's own rename operation, without
+being copied to your computer. Episort remembers one server; your password or key passphrase stays on your
+computer, protected by the system on Windows.
+</details>
 
-## Workspace on a server (SFTP)
+<details><summary><b>I sorted my library with an earlier version. Will it be sorted twice?</b></summary>
 
-The workspace can live on the machine that runs Plex instead of on a local
-disk. In Settings, choose "A folder on a server (SFTP)", enter the host, port,
-user and either a password or a private key file, pick the folder from the
-server's own tree, and connect. Episort then scans, renames and moves the
-files there directly over SFTP: nothing is copied to this computer, and a
-rename on the server is instant whatever the file size.
+No. Episort still recognises the earlier names (no year, `Specials`, films loose in the folder) and asks about
+a copy already there instead of filing a second one. Files in the earlier layout that you analyse are moved to
+the current layout, after the usual two validations.
+</details>
 
-- One server is remembered, credentials included, so reconnecting after a
-  restart is one click. On Windows the secret is protected with DPAPI, tied to
-  the Windows user; elsewhere it sits in the user's private configuration
-  directory. Disconnect keeps the profile and closes the session.
-- The server's host key is trusted on first use and recorded in `known_hosts`
-  next to the settings file. A key that later differs is refused.
-- Every safety rule holds unchanged: the boundary is the chosen folder on the
-  server, symbolic links are never followed out of it, and the two validations
-  happen before anything moves. Deleting a duplicate on a server is final,
-  since no recycle bin can take it.
-- The SSH account needs write access to the library. A read-only account can
-  scan and plan, and the run stops at the first move.
+<details><summary><b>What if the app or the computer stops in the middle of a sort?</b></summary>
 
-## Opening a folder from Umbra
+The journal records each move. On the next launch, History shows the interrupted sort and lets you review and
+resume it, or restore what was already moved.
+</details>
 
-Episort answers `episort://` links. On Windows the portable launcher registers
-the scheme for the current user every time it starts, so the "Open in
-Episort" button on Umbra's storage page opens Episort positioned on that
-folder, or on the files selected there. The link names a volume and the
-folders below it, never an absolute path; Episort resolves it under its own
-workspace root, so set the workspace to the same folder as the Umbra volume
-(`/mnt/plex` by default). With no workspace, or a server that is not
-connected, the settings screen opens instead and the link can be used again
-once it is. A folder that is not under the workspace is reported, not guessed.
+<details><summary><b>Why are some files left out?</b></summary>
 
-```text
-episort://open?volume=Media&path=Series%2FSome+Show&file=ep1.mkv&file=ep2.mkv
-```
+Files Episort cannot identify, questions you skipped and files you left out stay where they are. You can answer
+or put them back before sorting.
+</details>
 
-Linux packages are installed by the system package manager, which owns
-desktop integration there; the scheme is not registered by the packages yet.
+<details><summary><b>Where is my library created?</b></summary>
 
-## Configuration
+Inside the folder you analyse, or beside it when it is the folder of a single series or film: the emptied
+folder is then removed. The plan shows every path first, and you can pick another destination. You can
+analyse any folder, on this computer or on your server; the server folder in Settings is only where browsing starts.
+</details>
 
-Episort calls TMDB through the Janus gateway. The Janus client configuration is
-bundled in official distributions so TMDB works without setup for end users.
-Upstream TMDB credentials remain exclusively in the Janus vault.
+<details><summary><b>Where are my settings?</b></summary>
 
-Developers and CI can override the bundled values with process variables or a
-local `.env`. To start from the committed template:
-
-```powershell
-Copy-Item .env.example .env
-```
-
-Process variables take priority over `.env`, which takes priority over the
-bundled release configuration. End users do not need a TMDB or Janus account.
-Janus injects TMDB credentials server-side and owns caching, retries, rate
-limiting, key rotation, revocation, monitoring, and audit trails.
+`%LOCALAPPDATA%\Episort` on Windows, `${XDG_CONFIG_HOME:-~/.config}/episort` on macOS and Linux. The history of every sort
+is kept there too, with the folder it happened in, so it can be restored later.
+</details>
 
 ## Documentation
 
-- Design system : `docs/design-system.md`
-- TMDB and Janus integration: `docs/tmdb-api-integration.md`
-- Portable packaging: `docs/portable-readme.txt`
-- Release notes: `docs/releases/v0.2.0.md`
-- Release notes: `docs/releases/v0.1.0.md`
+| Document | Content |
+|---|---|
+| [DESIGN.md](DESIGN.md) | Design system: tokens, type, layout, components |
+| [docs/design-system.md](docs/design-system.md) | Episort components and deliberate deviations |
+| [docs/tmdb-api-integration.md](docs/tmdb-api-integration.md) | How TMDB data is fetched and matched |
+| [JANUS.md](JANUS.md) | How the app reaches TMDB through the Janus gateway |
+| [docs/electron-migration.md](docs/electron-migration.md) | Architecture, performance and verification notes |
+
+## Contributing
+
+Use Node.js 24 and npm. The toolchain is Electron 45, Vite 8 (Rolldown) with electron-vite 6, and TypeScript 7
+(the native `tsc`, used for `npm run typecheck`; tests and scripts run through Node's own type stripping).
+
+```sh
+npm ci
+npm run dev        # run the app with hot reload
+npm test           # unit and integration tests
+npm run build      # typecheck and production build
+npm run smoke      # end-to-end test of the built app (local; EPISORT_SMOKE_REMOTE=1 for SFTP)
+npm run profile    # performance profile with 12,000 synthetic files
+npm run package    # installers in artifacts/
+```
+
+If your npm policy blocks install scripts, run `node node_modules/electron/install.js` after `npm ci`. Linux
+packaging needs `rpm` and `fakeroot`; the smoke test needs a display or Xvfb. macOS packaging runs on a Mac
+(universal, ad-hoc signed; CI builds it on `macos-latest`).
+
+Read [AGENTS.md](AGENTS.md) before contributing: Conventional Commits, `feature/*` branches from `develop`,
+tests with temporary folders and synthetic media names only. A `v*` tag on `main` matching `package.json`
+publishes the installers and update metadata to GitHub Releases.
+
+**Found a security issue?** Please report it privately to the maintainer rather than in a public issue.
+
+## License
+
+Episort is released under the [MIT License](LICENSE).
