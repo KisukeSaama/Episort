@@ -47,11 +47,10 @@ test('case-only renames of a file and of a folder are plain renames and roll bac
     const workspace = await Workspace.open(root, localFileSystem)
     const source = 'example show (2020)/Season 01/example show (2020) - s01e02 - pilot part 2.mkv'
     const plan = await makePlan(workspace, [await row(workspace, source)], choices, [], details)
-    assert.deepEqual(plan.operations.map(item => [item.action ?? 'move', item.destination, item.issue]), [
-        ['move', target + '.mkv', null],
-        ['remove-folder', '', null],
-        ['remove-folder', '', null],
-    ])
+    // A case-sensitive disk empties the old spelling of both folders, which the plan then removes; elsewhere they are
+    // the same folders and stay.
+    const cleanup = workspace.caseInsensitive ? [] : [['remove-folder', '', null], ['remove-folder', '', null]]
+    assert.deepEqual(plan.operations.map(item => [item.action ?? 'move', item.destination, item.issue]), [['move', target + '.mkv', null], ...cleanup])
     const journal = new Journal(join(root, '..', 'journal-' + Date.now() + '.jsonl'))
     try {
         const run = await journal.execute(workspace, plan, () => {})
