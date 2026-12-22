@@ -51,6 +51,8 @@ jobs:
     timeout-minutes: 40
     env:
       EPISORT_DISABLE_UPDATES: '1'
+      # The macOS smoke build needs its ad-hoc signature on Apple Silicon.
+      CSC_FOR_PULL_REQUEST: ${{ matrix.os == 'macos-latest' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v6
         with:
