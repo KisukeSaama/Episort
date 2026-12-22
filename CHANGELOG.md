@@ -115,6 +115,8 @@ All notable changes to Episort are documented in this file.
 
 ### Fixed
 
+- macOS: folders are renamed without the GNU-only `mv -T`, and a name that
+  differs only by case from the one on disk is no longer refused as unsafe.
 - Duplicates of the same episode or film in three copies or more, or already in
   the library, no longer stop the sort with a file conflict: once a copy is set
   aside, the remaining questions compare the copies that stay. "Keep best

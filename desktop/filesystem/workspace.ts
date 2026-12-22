@@ -1,4 +1,4 @@
-import { access, copyFile, lstat, readdir, realpath, mkdir, link, unlink, statfs, open, rmdir, utimes } from 'node:fs/promises'
+import { access, copyFile, lstat, readdir, realpath, mkdir, link, rename, unlink, statfs, open, rmdir, utimes } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile, spawn } from 'node:child_process'
@@ -263,6 +263,20 @@ export function folderMoveError(answer: string): Error {
     return new Error('Folder move refused')
 }
 
+/**
+ * macOS has no GNU `mv -T`. A folder moves with rename(2), which replaces only an empty folder and refuses a file or a
+ * folder with content. A file moves with BSD `mv -n`, which never replaces; it exits 0 when it declined, which the
+ * caller catches because the source is still there.
+ */
+async function macRenameNoReplace(source: string, destination: string): Promise<void> {
+    const [from, to] = await Promise.all([localFileSystem.info(source), localFileSystem.info(destination)])
+    // A case-only rename names the same entry twice: rename(2) changes the spelling and replaces nothing.
+    const sameEntry = to !== null && from?.id !== null && from?.id === to.id
+    if (to && !sameEntry) throw new Error('FILE_CONFLICT')
+    if (from?.type === 'folder' || sameEntry) await rename(source, destination)
+    else await promisify(execFile)('/bin/mv', ['-n', '--', source, destination])
+}
+
 export const localFileSystem: FileSystem = {
     real: realpath,
     async info(file) {
@@ -313,6 +327,7 @@ export const localFileSystem: FileSystem = {
     async renameFolder(source, destination) {
         // Node's rename replaces an existing file on Windows, so folders move through Directory.Move, which never replaces.
         if (process.platform === 'win32') await windowsFolderMover.move(source, destination)
+        else if (process.platform === 'darwin') await macRenameNoReplace(source, destination)
         else await promisify(execFile)('/usr/bin/mv', ['-T', '--no-clobber', '--', source, destination])
         if (await localFileSystem.info(source)) throw new Error('FILE_CONFLICT')
     },
@@ -637,7 +652,9 @@ export class Workspace {
                 if (!info) return null
                 if (info.type === 'other' || (index < segments.length - 1 && info.type !== 'folder')) throw new Error('UNSAFE_PATH')
             }
-            if (this.paths.relative(current, await this.fs.real(current)) !== '') throw new Error('UNSAFE_PATH')
+            // A link anywhere on the way makes the real path differ; a case-insensitive disk may only spell it otherwise.
+            const real = await this.fs.real(current)
+            if (this.paths.relative(current, real) !== '' && !(this.caseInsensitive && caseKey(current) === caseKey(real))) throw new Error('UNSAFE_PATH')
         } catch (error) { throw this.fail(error) }
         return info
     }

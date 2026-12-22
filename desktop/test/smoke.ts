@@ -137,6 +137,9 @@ try {
     })
     try {
         const page = await instance.firstWindow()
+        // The window opens at 1280 x 800 unless the screen is smaller: CI screens differ (1024 x 768 on Windows), so the
+        // page takes that size everywhere and the detail panel sits beside the table, as on a usual screen.
+        await page.setViewportSize({ width: 1280, height: 800 })
         const nativePicker = !sftp
         const queueNativeSelection = async (...paths: string[]) => {
             await instance.evaluate(({ dialog }, filePaths) => {
