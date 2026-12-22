@@ -17,17 +17,20 @@ concurrency:
 
 jobs:
   desktop:
+    name: ${{ matrix.check }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
+            check: Windows x64
             name: episort-windows-x64
             files: |
               artifacts/*-setup.exe
               artifacts/*.exe.blockmap
               artifacts/latest.yml
           - os: ubuntu-24.04
+            check: Linux x64
             name: episort-linux-x64
             files: |
               artifacts/*.AppImage
@@ -37,6 +40,7 @@ jobs:
               artifacts/latest-linux.yml
           # Apple Silicon runner; the build is universal (arm64 + x64), ad-hoc signed, not notarised.
           - os: macos-latest
+            check: macOS universal
             name: episort-mac-universal
             files: |
               artifacts/*.dmg
