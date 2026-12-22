@@ -614,7 +614,7 @@ export class Workspace {
             } else info = await this.fs.info(absolute)
             if (!info) return null
             if (info.type === 'other') throw new Error('UNSAFE_PATH')
-            if (this.paths.relative(absolute, await this.fs.real(absolute)) !== '') throw new Error('UNSAFE_PATH')
+            if (!this.isOwnPath(absolute, await this.fs.real(absolute))) throw new Error('UNSAFE_PATH')
             return info
         } catch (error) { throw this.fail(error) }
     }
@@ -637,13 +637,21 @@ export class Workspace {
         try { return await this.fs.entries(this.absolute(relative)) } catch (error) { throw this.fail(error) }
     }
 
+    /**
+     * Whether a path's real path is the path itself: a link anywhere on the way makes it differ, while a
+     * case-insensitive disk may only spell it otherwise.
+     */
+    private isOwnPath(asked: string, real: string): boolean {
+        return this.paths.relative(asked, real) === '' || (this.caseInsensitive && caseKey(asked) === caseKey(real))
+    }
+
     private async inspectOnDisk(segments: string[]): Promise<FileInfo | null> {
         let current = this.root
         let info: FileInfo | null
         try {
             info = await this.fs.info(current)
             if (info?.type !== 'folder') throw new Error('WORKSPACE_UNAVAILABLE')
-            if (this.paths.relative(this.root, await this.fs.real(current)) !== '') throw new Error('UNSAFE_PATH')
+            if (!this.isOwnPath(this.root, await this.fs.real(current))) throw new Error('UNSAFE_PATH')
         } catch (error) { throw this.fail(error, 'WORKSPACE_UNAVAILABLE') }
         try {
             for (const [index, segment] of segments.entries()) {
@@ -652,9 +660,7 @@ export class Workspace {
                 if (!info) return null
                 if (info.type === 'other' || (index < segments.length - 1 && info.type !== 'folder')) throw new Error('UNSAFE_PATH')
             }
-            // A link anywhere on the way makes the real path differ; a case-insensitive disk may only spell it otherwise.
-            const real = await this.fs.real(current)
-            if (this.paths.relative(current, real) !== '' && !(this.caseInsensitive && caseKey(current) === caseKey(real))) throw new Error('UNSAFE_PATH')
+            if (!this.isOwnPath(current, await this.fs.real(current))) throw new Error('UNSAFE_PATH')
         } catch (error) { throw this.fail(error) }
         return info
     }
