@@ -44,14 +44,14 @@ try {
         const start = performance.now()
         const instance = await electron.launch({
             ...(executablePath ? { executablePath, args } : { args: ['.', ...args] }),
-            env: { ...process.env, EPISORT_CONFIG_DIRECTORY: profile, EPISORT_SKIP_PROTOCOL_REGISTRATION: '1',
+            env: { ...process.env, EPISORT_CONFIG_DIRECTORY: profile, EPISORT_SKIP_PROTOCOL_REGISTRATION: '1', EPISORT_DISABLE_UPDATES: '1',
                 JANUS_URL: 'http://127.0.0.1:' + address.port, JANUS_APPLICATION_ID: 'fixture-app', JANUS_API_KEY: 'fixture-key' },
         })
         try {
             const page = await instance.firstWindow()
             const errors: string[] = []
             page.on('pageerror', error => errors.push(error.message))
-            const load = page.locator('.workspace-chip')
+            const load = page.getByTestId('start-analysis')
             await load.waitFor({ timeout: 15_000 })
             await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('.workspace-chip')?.disabled)
             const startupMs = Math.round(performance.now() - start)
@@ -83,20 +83,41 @@ try {
             await sampler
             const scanStart = performance.now()
             await load.click()
-            await page.getByRole('button', { name: 'Select folder', exact: true }).click()
             let peakMiB = idle.totalMiB
             const timer = setInterval(() => {
                 void memory().then(reading => { peakMiB = Math.max(peakMiB, reading.totalMiB) }).catch(() => {})
             }, 100)
-            try { await page.locator('.table-row').first().waitFor({ state: 'visible', timeout: 30_000 })
+            // The analysis lands on the files table, live while TMDB answers.
+            const total = page.getByTestId('files-total')
+            try { await total.waitFor({ state: 'visible', timeout: 30_000 })
             } finally { clearInterval(timer) }
             const scanMs = Math.round(performance.now() - scanStart)
             const scanFrames = await page.evaluate(() => (document.documentElement as HTMLElement & { finishFrameProbe: () => number[] }).finishFrameProbe())
-            const visible = await page.locator('.table-row.positioned').count()
+            const renderedTotal = await total.textContent()
+            assert.equal(renderedTotal?.replace(/\D/gu, ''), String(size))
+            const scroll = async (node: HTMLElement) => {
+                const samples: number[] = []
+                let last = performance.now()
+                for (let frame = 0; frame < 60; frame++) {
+                    await new Promise<void>(resolve => requestAnimationFrame(now => {
+                        if (now >= last) samples.push(now - last)
+                        last = now
+                        node.scrollTop = (node.scrollHeight - node.clientHeight) * frame / 59
+                        resolve()
+                    }))
+                }
+                return samples
+            }
+            await page.getByRole('radio', { name: 'Titles', exact: true }).click()
+            await page.locator('.page-files').waitFor({ state: 'detached' })
+            const groupList = page.locator('.group-list .virtual')
+            const groupScrolling = await groupList.count() ? await groupList.evaluate(scroll) : []
+            await page.getByRole('radio', { name: 'Files', exact: true }).click()
+            const rows = page.locator('.page-files .virtual-body .grid-row')
+            await rows.first().waitFor({ state: 'visible' })
+            const visible = await rows.count()
             assert(visible < 60 && visible > 0, 'the inventory should render only visible rows')
-            const renderedTotal = await page.locator('.metrics .card strong').first().textContent()
-            assert.equal(renderedTotal, String(size))
-            const scrolling = await page.locator('.table-scroll').evaluate(async node => {
+            const scrolling = await page.locator('.page-files .virtual').evaluate(async node => {
                 const samples: number[] = []
                 let last = performance.now()
                 for (let frame = 0; frame < 60; frame++) {
@@ -119,6 +140,7 @@ try {
                 startupMs, scanMs, idle, loaded, peakMiB, visible,
                 scanFrameP95Ms: percentile(scanFrames, .95), scanFrameMaxMs: percentile(scanFrames, 1),
                 scanFrameCount: scanFrames.length, scrollFrameP95Ms: percentile(scrolling, .95), scrollFrameMaxMs: percentile(scrolling, 1),
+                groupScrollFrameP95Ms: percentile(groupScrolling, .95),
             }
             sample.push(entry)
             console.log(JSON.stringify(entry))

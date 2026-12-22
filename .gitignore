@@ -18,3 +18,5 @@ tmdb-credentials.properties
 
 # Machine-specific Gradle toolchain path
 /gradle.properties
+/artifacts-smoke/
+/.impeccable/hook.cache.json

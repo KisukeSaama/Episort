@@ -98,12 +98,74 @@ test('batch matches ranked titles by group, preserves suggestions and isolates n
     assert.deepEqual(progress, [0, 1, 2, 3])
 })
 
+test('a bracketed number that opens a dated name belongs to the film title', () => {
+    for (const name of ['(500) Days of Summer (2009).mkv', '(500).Days.of.Summer.2009.1080p.mkv']) {
+        const parsed = parseFilename(name, 'Films')
+        assert.deepEqual([parsed.title, parsed.kind, parsed.year, parsed.season, parsed.episodes], ['500 Days of Summer', 'movie', 2009, null, []])
+    }
+    assert.equal(cleanTmdbQuery('(500) Days of Summer'), '500 Days of Summer')
+    assert.deepEqual(parseFilename('(12) Homecoming.mkv', 'Naruto').episodes, [12])
+    assert.deepEqual(parseFilename('[Group] Show - 12 (2019).mkv').episodes, [12])
+})
+
+test('a title made of digits is a title, not a year nor a TMDB number', async () => {
+    const read = (name: string, parent = '', grandparent = '') => { const { title, year } = parseFilename(name, parent, grandparent); return [title, year] }
+    assert.deepEqual(read('1923.S01E01.1080p.mkv'), ['1923', null])
+    assert.deepEqual(read('1923 S01E01.mkv', 'Season 01', '1923 (2022)'), ['1923', null])
+    assert.deepEqual(read('1923 (2022) - S01E01.mkv'), ['1923', 2022])
+    assert.deepEqual(read('1917.mkv'), ['1917', null])
+    assert.deepEqual(read('Show 2019 S01E02.mkv'), ['Show', 2019])
+    assert.deepEqual(read('2019.S01E01.mkv', 'Show'), ['Show', 2019])
+    const calls: string[] = []
+    const request: typeof fetch = async input => {
+        const url = new URL(String(input))
+        calls.push(url.pathname.replace('/gateway/tmdb-v3/', '') + ' ' + (url.searchParams.get('query') ?? ''))
+        return Response.json({ results: [] })
+    }
+    const client = new TmdbClient({ url: 'http://localhost', applicationId: 'fixture', callerKey: 'fixture' }, request)
+    await client.search('1923', 'series', null)
+    await client.search('tmdb:1923', 'series', null)
+    assert.deepEqual(calls, ['search/tv 1923', 'tv/1923 '])
+})
+
+test('a kind guessed from a lone number offers films and series, a certain episode only series', async () => {
+    const calls: string[] = []
+    const request: typeof fetch = async input => {
+        const url = new URL(String(input))
+        const route = url.pathname.replace('/gateway/tmdb-v3/', '')
+        const query = url.searchParams.get('query')
+        calls.push(route)
+        return Response.json({ results: route === 'search/movie' ? query !== 'Apollo 13' ? [] : [{ id: 2, title: 'Apollo 13', release_date: '1995-01-01' }] : [{ id: 1, name: 'Apollo' }] })
+    }
+    const client = new TmdbClient({ url: 'http://localhost', applicationId: 'fixture', callerKey: 'fixture' }, request)
+    const [guessed] = await matchInventory([row('Apollo 13 1995.mkv')], client, AbortSignal.timeout(2000), () => {})
+    assert.deepEqual(guessed!.candidates.map(item => item.kind), ['movie', 'series'])
+    assert.equal(guessed!.automatic, false)
+    calls.length = 0
+    const [certain] = await matchInventory([row('Apollo.S01E02.mkv')], client, AbortSignal.timeout(2000), () => {})
+    assert.deepEqual(certain!.candidates.map(item => item.kind), ['series'])
+    assert.deepEqual(calls.filter(route => route.startsWith('search/')), ['search/tv'])
+})
+
 test('legacy query cleaning keeps IDs and avoids an automatic match to the wrong sequel', () => {
     assert.equal(cleanTmdbQuery('Breaking.Bad.S01E01.1080p.WEB-DL.mkv'), 'Breaking Bad')
     assert.equal(cleanTmdbQuery('TMDB: 1396'), 'TMDB: 1396')
     const candidate: Candidate = { title: 'Le Flic de Hong Kong', original: '', kind: 'movie', id: 13, overview: '', year: 1985, poster: null }
     assert.equal(rankCandidates([candidate], 'Le Flic de Hong Kong 2', 'movie', null)[0]?.automatic, false)
     assert.equal(rankCandidates([candidate], 'Le Flic de Hong Kong', 'movie', 1985)[0]?.automatic, true)
+})
+
+test('the year in the name picks the one series of that year, even beside an undated entry of the same title', () => {
+    const show = (id: number, year: number | null): Candidate => ({ id, kind: 'series', title: 'Doctor Who', original: 'Doctor Who', year, overview: '', poster: null, backdrop: null })
+    // TMDB order: the 1963 series, the 2005 revival, a 2024 entry, and an entry without a first air date.
+    const pool = [show(121, 1963), show(336982, null), show(57243, 2005), show(239770, 2024)]
+    for (const [year, id] of [[2005, 57243], [1963, 121]] as const) {
+        const [best] = rankCandidates(pool, 'Doctor Who', 'series', year)
+        assert.equal(best?.candidate.id, id)
+        assert.equal(best?.automatic, true)
+    }
+    // Without a year the title stays a question.
+    assert.equal(rankCandidates(pool, 'Doctor Who', 'series', null)[0]?.automatic, false)
 })
 
 test('Janus headers, English metadata, append fallback and all three episode orders', async () => {
@@ -126,7 +188,10 @@ test('Janus headers, English metadata, append fallback and all three episode ord
         if (route === 'authentication') response.end('{"success":true}')
         else if (url.searchParams.get('language') !== 'en-US') response.writeHead(400).end('{}')
         else if (route === 'search/tv') response.end(JSON.stringify({ results: [series] }))
-        else if (route === 'tv/21') response.end(JSON.stringify({ ...series, ...(append === 'episode_groups' ? { episode_groups: groups } : {}) }))
+        else if (route === 'tv/21') response.end(JSON.stringify({ ...series, ...(append === 'episode_groups,translations' ? {
+            episode_groups: groups,
+            translations: { translations: [{ iso_639_1: 'de', data: { overview: 'Eine Serie.' } }, { iso_639_1: 'fr', data: { overview: 'Une série.' } }] },
+        } : {}) }))
         else if (route === 'tv/21/season/1') response.end(JSON.stringify({ episodes: [episode] }))
         else if (route.startsWith('tv/episode_group/group-')) {
             response.end(JSON.stringify({ groups: [{ order: 2, episodes: [{ ...episode, order: 3 }] }] }))
@@ -141,9 +206,12 @@ test('Janus headers, English metadata, append fallback and all three episode ord
         const [candidate] = await client.search('Example Show', 'series', 2020)
         assert(candidate)
         const aired = await client.details(candidate, 'aired', '')
-        assert.deepEqual(aired.episodes, [{ id: 5, season: 1, number: 2, title: 'Pilot', date: '2020-03-01' }])
+        assert.deepEqual(aired.episodes, [{ id: 5, season: 1, number: 2, title: 'Pilot', date: '2020-03-01', still: null }])
         assert.equal(aired.groups.length, 3)
-        assert.deepEqual((await client.details(candidate, 'dvd', 'group-dvd')).episodes.map(item => [item.season, item.number]), [[3, 4]])
+        // The French overview rides along the English details request: no extra call.
+        assert.deepEqual(aired.identity.overviews, { fr: 'Une série.' })
+        // A lone unnamed group is the first regular season whatever its raw TMDB order value.
+        assert.deepEqual((await client.details(candidate, 'dvd', 'group-dvd')).episodes.map(item => [item.season, item.number]), [[1, 4]])
         assert.deepEqual((await client.details(candidate, 'absolute', '')).episodes.map(item => [item.season, item.number]), [[1, 1]])
         assert(calls.includes('tv/21:season/1') && calls.includes('tv/21/season/1'))
     } finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())) }

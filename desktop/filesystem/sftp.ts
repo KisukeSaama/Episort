@@ -1,10 +1,48 @@
-import { appendFile, readFile } from 'node:fs/promises'
-import { createHmac } from 'node:crypto'
+import { appendFile, readFile, rename, rm } from 'node:fs/promises'
+import { createHash, createHmac, randomUUID } from 'node:crypto'
 import ssh from 'ssh2'
 import type { ConnectConfig, ServerHostKeyAlgorithm, SFTPWrapper } from 'ssh2'
 import type { RemoteProfile } from '../shared/model.ts'
-import type { FileSystem, FileInfo, Entry } from './workspace.ts'
-import { errorCode } from './workspace.ts'
+import type { FileSystem, FileInfo, Entry, OpenFile } from './workspace.ts'
+import { errorCode, syncFile } from './workspace.ts'
+
+/** OpenSSH style SHA256 fingerprint of a raw host key blob. */
+export function hostKeyFingerprint(key: Buffer): string {
+    return 'SHA256:' + createHash('sha256').update(key).digest('base64').replace(/=+$/u, '')
+}
+
+/** The server presented a key that differs from the trusted one. Nothing was sent to it. */
+export class HostKeyChangedError extends Error {
+    constructor(readonly host: string, readonly keyType: string, readonly key: string, readonly fingerprint: string) {
+        super('SFTP_HOST_KEY_CHANGED')
+    }
+}
+
+function hostLabelOf(profile: Pick<RemoteProfile, 'host' | 'port'>): string {
+    return profile.port === 22 ? profile.host : `[${profile.host}]:${profile.port}`
+}
+
+/**
+ * Replaces every trusted key of this host with the one the user confirmed, keeping the other hosts.
+ * Call it only after the user compared the fingerprint carried by HostKeyChangedError.
+ */
+export async function trustHostKey(knownHosts: string, profile: Pick<RemoteProfile, 'host' | 'port'>, keyType: string, key: string): Promise<void> {
+    if (!/^[\w@.-]+$/u.test(keyType) || !/^[A-Za-z\d+/]+={0,2}$/u.test(key)) throw new Error('SFTP_HOST_KEY_INVALID')
+    const label = hostLabelOf(profile)
+    const existing = await readFile(knownHosts, 'utf8').catch(error => {
+        if (errorCode(error) === 'ENOENT') return ''
+        throw error
+    })
+    const kept = existing.split(/\r?\n/u).filter(line => {
+        const [hosts] = line.trim().split(/\s+/u)
+        return line.trim() && !hosts?.split(',').some(item => hostMatches(item, label))
+    })
+    const temporary = knownHosts + '.' + randomUUID()
+    try {
+        await syncFile(temporary, [...kept, `${label} ${keyType} ${key}`].join('\n') + '\n')
+        await rename(temporary, knownHosts)
+    } finally { await rm(temporary, { force: true }).catch(() => {}) }
+}
 
 type Callback<T> = (error: Error | undefined | null, value: T) => void
 function request<T>(start: (done: Callback<T>) => void): Promise<T> {
@@ -32,12 +70,34 @@ function hostKeyAlgorithms(type: string): ServerHostKeyAlgorithm[] {
     }
 }
 
+function typeOf(mode: number | undefined): FileInfo['type'] {
+    const kind = (mode ?? 0) & 0o170000
+    return kind === 0o040000 ? 'folder' : kind === 0o100000 ? 'file' : 'other'
+}
+
+function infoOf(stats: Pick<ssh.Stats, 'mode' | 'size' | 'mtime'>): FileInfo {
+    return { type: typeOf(stats.mode), size: stats.size, modified: stats.mtime * 1000, id: null }
+}
+
+/**
+ * Whether ssh2 failed a request because the SFTP channel is gone: "No response from server" for the requests still in
+ * flight when it closes, and (ssh2 2.x) "Not connected" for one made once it is closed, before its close event.
+ */
+export function isChannelGone(error: unknown): boolean {
+    return error instanceof Error && (error.message === 'No response from server' || error.message === 'Not connected')
+}
+
+/** A server may leave attributes out of a listing; only complete ones stand in for an lstat. */
+function hasAttributes(attrs: Partial<ssh.Attributes> | undefined): attrs is ssh.Attributes {
+    return !!attrs && Number.isFinite(attrs.mode) && Number.isFinite(attrs.size) && Number.isFinite(attrs.mtime)
+}
+
 export async function connectSftp(
     profile: RemoteProfile, secret: string, knownHosts: string, onClose: () => void = () => {},
 ): Promise<FileSystem> {
     const { host, port, username, auth, keyFile } = profile
     if (!host || /[\s,\\/]/u.test(host) || !username || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error('SFTP_PROFILE_INVALID')
-    const hostLabel = port === 22 ? host : `[${host}]:${port}`
+    const hostLabel = hostLabelOf(profile)
     const readHosts = await readFile(knownHosts, 'utf8').catch(error => {
         if (errorCode(error) === 'ENOENT') return ''
         throw error
@@ -49,22 +109,24 @@ export async function connectSftp(
     const preferred = [...new Set(keys.flatMap(key => hostKeyAlgorithms(key.type)))]
     const client = new ssh.Client()
     let keyToRemember: string | null = null
-    let refused = false
+    let refused: HostKeyChangedError | null = null
+    let seen = ''
     const config: ConnectConfig = {
         host, port, username, readyTimeout: 15_000, keepaliveInterval: 15_000, keepaliveCountMax: 3,
         // Move trusted formats ahead of ssh2's defaults. The verifier still checks the exact key.
         ...(preferred.length ? { algorithms: { serverHostKey: { remove: preferred, prepend: preferred, append: [] } } } : {}),
         hostVerifier(key: Buffer) {
             const encoded = key.toString('base64')
+            seen = hostKeyFingerprint(key)
             if (keys.some(entry => entry.value === encoded)) return true
-            if (keys.length > 0) { refused = true; return false }
-            const type = key.subarray(4, 4 + key.readUInt32BE(0)).toString('ascii')
+            const type = key.length >= 4 && key.readUInt32BE(0) <= key.length - 4 ? key.subarray(4, 4 + key.readUInt32BE(0)).toString('ascii') : ''
+            if (keys.length > 0) { refused = new HostKeyChangedError(hostLabel, type, encoded, seen); return false }
             if (!/^[\w@.-]+$/u.test(type)) return false
             keyToRemember = `${hostLabel} ${type} ${encoded}\n`
             return true
         },
         ...(auth === 'key'
-            ? { privateKey: await readFile(keyFile), ...(secret ? { passphrase: secret } : {}) }
+            ? { privateKey: await readFile(keyFile).catch(() => { throw new Error('SFTP_KEY_UNAVAILABLE') }), ...(secret ? { passphrase: secret } : {}) }
             : { password: secret }),
     }
     client.on('close', onClose)
@@ -81,58 +143,85 @@ export async function connectSftp(
             // A pre-existing file may have no trailing newline.
             await appendFile(knownHosts, (readHosts && !readHosts.endsWith('\n') ? '\n' : '') + keyToRemember, { mode: 0o600 })
         }
-    } catch {
+    } catch (error) {
         client.end()
-        throw new Error(refused ? 'SFTP_HOST_KEY_CHANGED' : 'SFTP_CONNECTION_FAILED')
+        if (refused) throw refused
+        const level = error && typeof error === 'object' && 'level' in error ? error.level : undefined
+        if (level === 'client-authentication') throw new Error('SFTP_AUTH_FAILED')
+        if (error instanceof Error && /passphrase|private ?key|parse/iu.test(error.message)) throw new Error('SFTP_KEY_INVALID')
+        throw new Error('SFTP_CONNECTION_FAILED')
     }
+    const hostKey = { fingerprint: seen, firstUse: keyToRemember !== null }
+    // Once the session ended every call fails with one stable code, so a run cut off by the network says so.
+    let ended = false
+    const end = () => { ended = true }
+    client.on('close', end)
+    client.on('end', end)
+    sftp.on('end', end)
+    sftp.on('close', end)
+    const call = <T>(start: (done: Callback<T>) => void): Promise<T> => ended
+        ? Promise.reject(new Error('SFTP_DISCONNECTED'))
+        : request(start).catch((error: unknown) => {
+            throw ended || isChannelGone(error) ? new Error('SFTP_DISCONNECTED') : error
+        })
     const info = async (file: string): Promise<FileInfo | null> => {
         try {
-            const stat = await request<ssh.Stats>(done => sftp.lstat(file, done))
-            return { type: stat.isDirectory() ? 'folder' : stat.isFile() ? 'file' : 'other', size: stat.size, modified: stat.mtime * 1000, id: null }
+            return infoOf(await call<ssh.Stats>(done => sftp.lstat(file, done)))
         } catch (error) {
             if (errorCode(error) === 2) return null
             throw error
         }
     }
-    return {
-        real: file => request<string>(done => sftp.realpath(file, done)),
-        info,
-        async entries(directory): Promise<Entry[]> {
-            const list = await request<ssh.FileEntry[]>(done => sftp.readdir(directory, done))
-            return list.map(entry => ({
-                name: entry.filename, type: (entry.attrs.mode & 0o170000) === 0o040000 ? 'folder'
-                    : (entry.attrs.mode & 0o170000) === 0o100000 ? 'file' : 'other',
-            }))
-        },
-        async mkdir(directory) { await request<void>(done => sftp.mkdir(directory, done)) },
-        async move(source, destination) {
-            // SFTP v3 SSH_FXP_RENAME fails when the new path already exists.
-            await request<void>(done => sftp.rename(source, destination, done))
-        },
-        async remove(file) { await request<void>(done => sftp.unlink(file, done)) },
-        async removeFolder(directory) { await request<void>(done => sftp.rmdir(directory, done)) },
-        async renameFolder(source, destination) { await request<void>(done => sftp.rename(source, destination, done)) },
-        async readSample(file, offset, length) {
-            const handle = await request<Buffer>(done => sftp.open(file, 'r', done))
-            try {
+    const open = async (file: string): Promise<OpenFile> => {
+        const handle = await call<Buffer>(done => sftp.open(file, 'r', done))
+        return {
+            async read(offset, length) {
                 const buffer = Buffer.alloc(length)
                 let read = 0
                 while (read < length) {
-                    const count = await request<number>(done => {
+                    const count = await call<number>(done => {
                         sftp.read(handle, buffer, read, length - read, offset + read, (error, bytes) => done(error, bytes))
                     })
                     if (!count) break
                     read += count
                 }
                 return buffer.subarray(0, read)
-            } finally { await request<void>(done => sftp.close(handle, done)) }
+            },
+            close: () => call<void>(done => sftp.close(handle, done)),
+        }
+    }
+    return {
+        real: file => call<string>(done => sftp.realpath(file, done)),
+        info,
+        async entries(directory): Promise<Entry[]> {
+            const list = await call<ssh.FileEntry[]>(done => sftp.readdir(directory, done))
+            // The server sends the lstat attributes of every entry with the listing: keep them to save a request per file.
+            return list.map(entry => {
+                const attributes = hasAttributes(entry.attrs) ? infoOf(entry.attrs) : null
+                const type = typeOf(entry.attrs.mode)
+                return attributes ? { name: entry.filename, type, info: attributes } : { name: entry.filename, type }
+            })
         },
+        async mkdir(directory) { await call<void>(done => sftp.mkdir(directory, done)) },
+        async move(source, destination) {
+            // SFTP v3 SSH_FXP_RENAME fails when the new path already exists.
+            await call<void>(done => sftp.rename(source, destination, done))
+        },
+        async remove(file) { await call<void>(done => sftp.unlink(file, done)) },
+        async removeFolder(directory) { await call<void>(done => sftp.rmdir(directory, done)) },
+        async renameFolder(source, destination) { await call<void>(done => sftp.rename(source, destination, done)) },
+        async readSample(file, offset, length) {
+            const opened = await open(file)
+            try { return await opened.read(offset, length) } finally { await opened.close() }
+        },
+        open,
         async space(directory) {
             try {
-                const stat = await request<{ blocks: number; frsize: number; bavail: number }>(done => sftp.ext_openssh_statvfs(directory, done))
+                const stat = await call<{ blocks: number; frsize: number; bavail: number }>(done => sftp.ext_openssh_statvfs(directory, done))
                 return { total: stat.blocks * stat.frsize, available: stat.bavail * stat.frsize }
             } catch { return null }
         },
-        close() { client.end() },
+        close() { ended = true; client.end() },
+        hostKey,
     }
 }

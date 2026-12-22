@@ -8,30 +8,14 @@ export function choiceForRow(choices: ReadonlyMap<string, GroupChoice>, row: Med
     return choices.get(fileChoiceKey(row.path)) ?? choices.get(row.group)
 }
 
-export function sanitizeComponent(raw: string): string {
-    const value = raw.normalize('NFD').replace(/\p{M}+/gu, '').replace(/[:/\\]/gu, ' ')
-        .replace(/[<>"|?*\u0000-\u001f]/gu, '').replace(/\s+/gu, ' ').trim().replace(/[. ]+$/u, '') || 'untitled'
-    return /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/iu.test(value)
-        ? value.replace(/^[^.]+/u, name => name + '_') : value
-}
-
-const pad = (value: number) => String(value).padStart(2, '0')
-
-export function nameDestination(identity: Pick<SeriesDetails['identity'], 'kind' | 'title' | 'year'>, episodes: Pick<Episode, 'season' | 'number' | 'title'>[], extension: string): string {
-    if (identity.kind === 'movie') return sanitizeComponent(identity.title + (identity.year ? ` (${identity.year})` : '')) + extension
-    const first = episodes[0]
-    if (!first) throw new Error('EPISODE_UNASSIGNED')
-    const numbers = episodes.map(episode => 'E' + pad(episode.number)).join('')
-    const titles = episodes.map(episode => episode.title).filter(Boolean).join(' + ')
-    const file = sanitizeComponent(`${identity.title} - S${pad(first.season)}${numbers}${titles ? ' - ' + titles : ''}`)
-    const folder = first.season === 0 ? 'Specials' : 'Season ' + pad(first.season)
-    return [sanitizeComponent(identity.title), folder, file + extension].join('/')
-}
+export { nameDestination, relativeTarget, sanitizeComponent } from './naming.ts'
 
 export interface EpisodeIndex {
     byPosition: Map<string, Episode>
     byDate: Map<string, Episode>
     byId: Map<number, Episode>
+    /** Episodes by their aired season/number, when the order came from an episode group. */
+    byAired: Map<string, Episode>
 }
 
 export function indexEpisodes(episodes: Episode[]): EpisodeIndex {
@@ -39,9 +23,11 @@ export function indexEpisodes(episodes: Episode[]): EpisodeIndex {
     const byDate = new Map<string, Episode>()
     const duplicateDates = new Set<string>()
     const byId = new Map<number, Episode>()
+    const byAired = new Map<string, Episode>()
     for (const episode of episodes) {
         byPosition.set(`${episode.season}:${episode.number}`, episode)
         byId.set(episode.id, episode)
+        if (episode.aired) byAired.set(`${episode.aired.season}:${episode.aired.number}`, episode)
         if (episode.date) {
             if (byDate.has(episode.date) || duplicateDates.has(episode.date)) {
                 duplicateDates.add(episode.date)
@@ -49,7 +35,7 @@ export function indexEpisodes(episodes: Episode[]): EpisodeIndex {
             } else byDate.set(episode.date, episode)
         }
     }
-    return { byPosition, byDate, byId }
+    return { byPosition, byDate, byId, byAired }
 }
 
 export function matchEpisodes(row: MediaRow, choice: GroupChoice, index: EpisodeIndex): Episode[] {
@@ -61,8 +47,16 @@ export function matchEpisodes(row: MediaRow, choice: GroupChoice, index: Episode
         const episode = index.byDate.get(row.airDate)
         return episode ? [episode] : []
     }
-    const season = choice.order === 'absolute' && row.season !== 0 ? 1 : row.season
-    const numbers = choice.order === 'absolute' && row.absolute !== null ? [row.absolute] : row.episodes
-    const found = numbers.map(number => index.byPosition.get(`${season}:${number}`))
-    return found.every(episode => episode !== undefined) ? found : []
+    if (choice.order === 'absolute' && row.season !== 0) {
+        if (row.absolute !== null) return lookup(index.byPosition, 1, [row.absolute])
+        // A name such as S02E01 is an aired position: translate it, never read its 01 as absolute episode 1.
+        if (index.byAired.size && row.season !== null) return lookup(index.byAired, row.season, row.episodes)
+        return row.season === null || row.season === 1 ? lookup(index.byPosition, 1, row.episodes) : []
+    }
+    return lookup(index.byPosition, row.season, row.episodes)
+}
+
+function lookup(map: Map<string, Episode>, season: number | null, numbers: number[]): Episode[] {
+    const found = numbers.map(number => map.get(`${season}:${number}`))
+    return found.length && found.every(episode => episode !== undefined) ? found : []
 }

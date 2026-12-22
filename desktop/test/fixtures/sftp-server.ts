@@ -27,6 +27,11 @@ export async function serverFixture(root: string, port = 0, authorizedKey?: ssh.
         client.on('ready', () => client.on('session', accept => {
             accept().on('sftp', acceptSftp => {
                 const sftp = acceptSftp()
+                // ssh2 2.x throws "Not connected" for an answer sent once the client left; the fixture drops it.
+                for (const method of ['name', 'attrs', 'status', 'handle', 'data'] as const) {
+                    const send = sftp[method].bind(sftp) as (...values: unknown[]) => boolean
+                    Object.assign(sftp, { [method]: (...values: unknown[]) => { try { return send(...values) } catch { return false } } })
+                }
                 const status = ssh.utils.sftp.STATUS_CODE
                 const handles = new Map<number, string>()
                 const readers = new Map<number, FileHandle>()

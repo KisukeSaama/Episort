@@ -1,6 +1,7 @@
 import type { Candidate, MediaRow, ScanMatch, SeriesDetails } from '../shared/model.ts'
 import type { TmdbClient } from './client.ts'
-import { cleanTmdbQuery, rankCandidates } from './relevance.ts'
+import { kindIsGuess } from '../domain/filename.ts'
+import { cleanTmdbQuery, findCandidates } from './relevance.ts'
 
 export async function matchInventory(
     rows: MediaRow[], client: TmdbClient, signal: AbortSignal, progress: (done: number, total: number) => void,
@@ -29,13 +30,7 @@ export async function matchInventory(
                 result.error = quotaFailure
                 const query = quotaFailure ? '' : cleanTmdbQuery(row.title || row.path.split('/').at(-1) || '')
                 if (query) {
-                    if (row.kind === 'series' || row.kind === 'movie') {
-                        result.candidates = await search(query, row.kind)
-                        if (!result.candidates.length) result.candidates = await search(query, row.kind === 'series' ? 'movie' : 'series')
-                    } else {
-                        result.candidates = (await Promise.all([search(query, 'series'), search(query, 'movie')])).flat()
-                    }
-                    const ranked = rankCandidates(result.candidates, query, row.kind, row.year)
+                    const ranked = await findCandidates(query, row.kind, row.year, kindIsGuess(row) ? row.path.split('/').at(-1)! : null, search)
                     result.candidates = ranked.map(item => item.candidate)
                     const best = ranked[0]
                     if (best && best.score >= .65) {

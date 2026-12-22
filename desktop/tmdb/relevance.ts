@@ -1,13 +1,15 @@
 import type { Candidate, MediaKind } from '../shared/model.ts'
+import { keepOpeningNumber } from '../domain/filename.ts'
 
 const yearSuffix = /[\s(\[]+((?:19|20)\d{2})[\s)\]]*$/u
 const roman: Record<string, number> = { ii: 2, iii: 3, iv: 4, vi: 6, vii: 7, viii: 8, ix: 9 }
 const stop = /^(?:s\d{1,2}(?:e\d{1,3})?|e\d{1,3}|(?:19|20)\d{2}|720p|1080p|2160p|4320p|4k|8k|bluray|bdrip|brrip|webrip|webdl|web|hdtv|dvdrip|x264|x265|h264|h265|hevc|av1|multi|multilang|vf|vf2|vff|vfi|vostfr|aac|ac3|eac3|dts|truehd|atmos|hdr|hdr10|hdr10plus|dolby|vision|remux|proper|repack|internal)$/iu
 
+/** A title to search. Digits alone are a title ("1923", "24"); a TMDB number is written "tmdb:123". */
 export function cleanTmdbQuery(value: string): string {
     const raw = value.trim().replace(/\.(?:avi|mp4|mkv|mov|wmv|m4v)$/iu, '')
-    if (/^(?:(?:tmdb\s*[:#-]?|id\s*[:#-]?)\s*)?\d+$/iu.test(raw) || /^https?:\/\//iu.test(raw)) return raw
-    const normalized = raw.replace(/[._]+/gu, ' ').replace(/[([{].*?[)\]}]/gu, ' ')
+    if (/^(?:tmdb|id)\s*[:#-]?\s*\d+$/iu.test(raw) || /^https?:\/\//iu.test(raw)) return raw
+    const normalized = keepOpeningNumber(raw).replace(/[._]+/gu, ' ').replace(/[([{].*?[)\]}]/gu, ' ')
         .replace(/[()[\]{}-]+/gu, ' ').replace(/\s+/gu, ' ').trim()
     const words = normalized.split(' ')
     const end = words.findIndex(word => stop.test(word.replace(/^[^a-z\d]+|[^a-z\d]+$/giu, '')))
@@ -58,9 +60,38 @@ export function rankCandidates(pool: Candidate[], title: string, kind: MediaKind
         const delta = year && candidate.year ? Math.abs(year - candidate.year) : null
         const yearBoost = delta === null ? 0 : delta === 0 ? .06 : delta === 1 ? .02 : -.15
         const score = Math.max(0, Math.min(1, base + typeBoost + Math.max(0, .04 - rank * .01) + yearBoost))
+        // A namesake leaves the choice to the user, unless the name's year is this candidate's and not the other's
+        // (an entry without a first air date is not of that year either).
         const ambiguous = !!query && names(candidate).includes(query) && pool.some(other =>
             (other.id !== candidate.id || other.kind !== candidate.kind) && names(other).includes(query)
-            && !(year && candidate.year === year && other.year && other.year !== year))
-        return { candidate, score, automatic: score >= .85 && !ambiguous && (kind === candidate.kind || kind === 'unknown') }
-    }).sort((a, b) => b.score - a.score)
+            && !(year && candidate.year === year && other.year !== year))
+        return { candidate, score, sameYear: !!year && candidate.year === year, automatic: score >= .85 && !ambiguous && (kind === candidate.kind || kind === 'unknown') }
+    }).sort((a, b) => b.score - a.score || Number(b.sameYear) - Number(a.sameYear))
+        .map(({ sameYear: _sameYear, ...ranked }) => ranked)
+}
+
+/**
+ * TMDB's answers for a detected title, best first. The detected kind is searched first and the other one when it gives
+ * nothing. When that kind is only a guess and no title fits for certain, films and series are offered together and the
+ * user picks: nothing is then matched automatically. `guessedFrom` is then the file name, whose number belongs to the
+ * film's title ("Apollo 13"); null when the kind is certain.
+ */
+export async function findCandidates(
+    query: string, kind: MediaKind, year: number | null, guessedFrom: string | null, search: (query: string, kind: Candidate['kind']) => Promise<Candidate[]>,
+): Promise<ReturnType<typeof rankCandidates>> {
+    if (kind !== 'series' && kind !== 'movie') {
+        return rankCandidates((await Promise.all([search(query, 'series'), search(query, 'movie')])).flat(), query, kind, year)
+    }
+    const own = await search(query, kind)
+    const ranked = rankCandidates(own, query, kind, year)
+    const best = ranked[0]
+    // A guess is only settled alone when the year in the name, if any, agrees: "Area 51 (2015)" is not the series "Area".
+    if (best && (guessedFrom === null || (best.automatic && (!year || best.candidate.year === year)))) return ranked
+    const otherKind = kind === 'series' ? 'movie' : 'series'
+    if (guessedFrom === null) return rankCandidates(await search(query, otherKind), query, kind, year)
+    let words = cleanTmdbQuery(guessedFrom) || query
+    let other = await search(words, otherKind)
+    if (!other.length && words !== query) other = await search(words = query, otherKind)
+    return [...rankCandidates(other, words, 'unknown', year), ...rankCandidates(own, query, 'unknown', year)]
+        .sort((a, b) => b.score - a.score).map(item => ({ ...item, automatic: false }))
 }

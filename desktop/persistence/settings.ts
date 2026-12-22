@@ -1,60 +1,20 @@
 import { spawn } from 'node:child_process'
-import { mkdir, readFile, rename, rm } from 'node:fs/promises'
+import { mkdir, rename, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { safeStorage } from 'electron'
-import type { Rectangle } from 'electron'
 import type { Preferences } from '../shared/model.ts'
-import { errorCode, syncFile } from '../filesystem/workspace.ts'
+import { syncFile } from '../filesystem/workspace.ts'
+import { loadStoredSettings } from './settings-file.ts'
+import type { StoredSettings } from './settings-file.ts'
 
-interface StoredSettings extends Preferences {
-    window: (Rectangle & { maximized: boolean }) | null
-    secret: { format: 'electron' | 'legacy-dpapi' | 'private-file'; value: string } | null
-}
+export { javaProperties } from './settings-file.ts'
 
 export function configDirectory(): string {
     return process.platform === 'win32'
         ? path.join(process.env.LOCALAPPDATA || path.join(homedir(), 'AppData', 'Local'), 'Episort')
         : path.join(process.env.XDG_CONFIG_HOME || path.join(homedir(), '.config'), 'episort')
-}
-
-export function javaProperties(data: string): Map<string, string> {
-    const output = new Map<string, string>()
-    const decode = (value: string) => value.replace(/\\(?:u([a-f\d]{4})|(.))/giu, (_, unicode: string | undefined, escaped: string | undefined) => {
-        if (unicode) return String.fromCharCode(Number.parseInt(unicode, 16))
-        const escapes: Record<string, string> = { n: '\n', r: '\r', t: '\t', f: '\f' }
-        return escapes[escaped ?? ''] ?? escaped ?? ''
-    })
-    for (const line of data.replace(/(?<!\\)((?:\\\\)*)\\\r?\n[\t ]*/gu, '$1').split(/\r?\n/u)) {
-        const trimmed = line.trimStart()
-        if (!trimmed || /^[#!]/u.test(trimmed)) continue
-        const match = /^((?:\\.|[^\\:=\s])+)(?:\s*[:=]\s*|\s+)?(.*)$/u.exec(trimmed)
-        if (match) output.set(decode(match[1] ?? ''), decode(match[2] ?? ''))
-    }
-    return output
-}
-
-function importSettings(data: string): StoredSettings {
-    const fields = javaProperties(data)
-    const get = (key: string) => fields.get(key) ?? ''
-    const value = get('workspace.sftp.secret')
-    const secret = value && get('workspace.sftp.secret.format') === 'windows-dpapi-v1' ? { format: 'legacy-dpapi', value } as const
-        : value && get('workspace.sftp.secret.format') === 'unprotected-v1' ? { format: 'private-file', value } as const : null
-    const language = get('language').toLowerCase().startsWith('fr') ? 'fr' : 'en'
-    const themeText = get('theme.preference').toLowerCase()
-    const theme = themeText === 'dark' || themeText === 'light' ? themeText : 'system'
-    const [x, y, width, height] = ['x', 'y', 'width', 'height'].map(key => Number.parseFloat(get('window.' + key)))
-    const window = x !== undefined && y !== undefined && width !== undefined && height !== undefined
-        && [x, y, width, height].every(Number.isFinite) && width > 0 && height > 0
-        ? { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height), maximized: get('window.state') === 'MAXIMIZED' } : null
-    const workspace = get('workspace.kind') === 'sftp' ? 'sftp' : 'local'
-    const remote = workspace === 'sftp' ? {
-        host: get('workspace.sftp.host'), port: Number(get('workspace.sftp.port') || 22), username: get('workspace.sftp.username'),
-        root: get('workspace.sftp.root') || '/', auth: get('workspace.sftp.auth') === 'key' ? 'key' as const : 'password' as const,
-        keyFile: get('workspace.sftp.keyFile'),
-    } : null
-    return { workspace, language, theme, remote, localRoot: get('workspaceDirectory') || null, window, secret }
 }
 
 function unprotectDpapi(value: string): Promise<string> {
@@ -82,21 +42,13 @@ export class Settings {
 
     static async load(directory: string): Promise<Settings> {
         await mkdir(directory, { recursive: true, mode: 0o700 })
-        const file = path.join(directory, 'desktop-settings.json')
-        const state = await readFile(file, 'utf8').then(json => JSON.parse(json) as StoredSettings).catch(async error => {
-            if (errorCode(error) !== 'ENOENT') throw error
-            const legacy = await readFile(path.join(directory, 'settings.properties'), 'latin1').catch(cause => {
-                if (errorCode(cause) === 'ENOENT') return ''
-                throw cause
-            })
-            return importSettings(legacy)
-        })
+        const state = await loadStoredSettings(directory)
         return new Settings(directory, state)
     }
 
     preferences(): Preferences {
-        const { language, theme, localRoot, remote, workspace } = this.state
-        return { language, theme, localRoot, remote, workspace }
+        const { language, theme, lastLocalFolder, remote, workspace } = this.state
+        return { language, theme, lastLocalFolder, remote, workspace }
     }
 
     window(): StoredSettings['window'] { return this.state.window }

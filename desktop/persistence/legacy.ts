@@ -11,13 +11,30 @@ async function optionalRead(file: string): Promise<string> {
     })
 }
 
+/**
+ * The original application recorded a folder path or an sftp:// address. Both become the `[scope, folder]` identity
+ * of newer runs, so History shows where they happened. Anything else is kept as it was.
+ */
+export function legacyScope(value: string): string {
+    if (typeof value !== 'string') return ''
+    try {
+        if (value.startsWith('sftp:')) {
+            const uri = new URL(value)
+            const folder = decodeURIComponent(uri.pathname) || '/'
+            if (!uri.hostname || !uri.username) return folder
+            return JSON.stringify([JSON.stringify(['sftp', uri.hostname, Number(uri.port || 22), decodeURIComponent(uri.username)]), folder])
+        }
+    } catch { return value }
+    return path.isAbsolute(value) ? JSON.stringify(['local', value]) : value
+}
+
 export async function legacyEvents(directory: string): Promise<RunEntry[]> {
     const stored = await optionalRead(path.join(directory, 'run-history.jsonl'))
     return stored.split(/\r?\n/u).flatMap(line => {
         try {
             const event = JSON.parse(line) as { id: string; occurredAt: string; workspace: string; status: string; subjectPath?: string; summary: string; metrics?: Record<string, string> }
             if (!event.id || !event.occurredAt || typeof event.summary !== 'string') return []
-            const workspace = event.workspace.startsWith('sftp:') ? new URL(event.workspace).pathname : event.workspace
+            const workspace = legacyScope(event.workspace)
             const statuses = { SUCCESS: 'success', WARNING: 'warning', CONFLICT: 'conflict', FAILED: 'failed', IGNORED: 'ignored' } as const
             const category = statuses[event.status as keyof typeof statuses]
             return [{

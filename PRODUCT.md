@@ -6,16 +6,22 @@ product
 
 ## Users
 
-Utilisateurs techniques de type homelab : ils gèrent une bibliothèque Plex/Jellyfin,
-sont à l'aise avec un NAS, des chemins Windows et une arborescence imposée, mais
-découvrent Episort. Ils arrivent avec un dossier de téléchargements hétérogène
-(noms de release, sous-dossiers incohérents, plusieurs séries mélangées) et veulent
-en sortir une arborescence `Série/Season XX/Série - SXXEXX - Titre.ext` sans avoir à
-renommer à la main ni à faire confiance aveuglément à l'outil.
+Utilisateur de référence : un novice qui a installé Plex Media Server (ou Jellyfin)
+sur son portable Windows. Il n'est pas technicien : il ne connaît ni les conventions
+de nommage de Plex, ni les ordres d'épisodes, ni les noms de release. Il arrive avec
+un dossier de téléchargements hétérogène (noms de release, sous-dossiers incohérents,
+plusieurs séries mélangées, quelques films) et veut simplement que tout soit bien
+rangé et bien reconnu par Plex, sans renommer à la main ni faire confiance aveuglément
+à l'outil. L'app doit se comprendre du premier coup, sans documentation.
 
-Le contexte d'usage est une session courte et attentive, sur un écran de bureau,
-avec l'explorateur Windows ouvert à côté. La tâche est irréversible côté disque :
-l'utilisateur relit avant de valider.
+L'app accompagne son évolution jusqu'au passionné de homelab (NAS en SFTP, Jellyfin,
+ordres DVD ou absolus, bibliothèques de milliers de fichiers) : la même app, dont la
+puissance se découvre au fil de l'usage, à un clic, sans jamais compliquer le chemin
+du novice.
+
+Le contexte d'usage est une session courte et attentive sur un portable. La tâche
+touche des fichiers réels : l'utilisateur relit avant de valider et doit toujours
+comprendre quels fichiers il touche. Tout reste restaurable.
 
 ## Product Purpose
 
@@ -38,21 +44,33 @@ d'anthropomorphisme. La confiance vient de la traçabilité : tout ce qui est af
 provient d'un signal réel, et l'absence de donnée s'affiche `—` plutôt que d'être
 comblée.
 
-L'esthétique assumée est celle d'un poste de travail sombre : panneaux translucides
-sur presque-noir, un unique accent orange et Instrument Sans pour toute
-l'interface. Les chemins, codes et mesures se distinguent par le poids, la couleur
+L'esthétique est celle d'une app de cinéma : affiches TMDB, cartes plutôt que
+tableaux quand c'est possible, le dégradé du logo comme signature, un unique accent
+(l'orange du logo) et Inter pour toute l'interface, en clair comme en sombre selon
+le système. Les chemins, codes et mesures se distinguent par le poids, la couleur
 et les nombres tabulaires plutôt que par une seconde famille typographique.
 
 ## Anti-references
 
 - **Consumer media app (Plex, Netflix, Jellyfin).** Episort ne présente pas un
-  catalogue. Pas de grandes affiches, pas de carrousels, pas de tuiles de jaquettes,
-  pas de fond flouté tiré d'un backdrop. Les visuels TMDB servent à *désambiguïser
-  un match*, jamais à décorer. C'est un outil de traitement par lot, pas une
+  catalogue. Pas de carrousels, pas de tuiles de jaquettes, pas de fond flouté tiré
+  d'un backdrop (essayé et abandonné : halo, voile). Les visuels TMDB servent à
+  *désambiguïser ou confirmer un match*, jamais à décorer : l'affiche est grande là
+  où l'utilisateur choisit (réponses d'une question, comparées côte à côte), petite
+  ailleurs avec un aperçu au survol, et l'image d'un épisode sert à reconnaître un
+  épisode. C'est un outil de traitement par lot, pas une
   vitrine de bibliothèque.
 - Corollaires hérités des lois du design system : pas de dashboard SaaS générique
   (grilles de cartes identiques, gros chiffre décoratif), pas de second accent, pas
-  de dialogue Windows natif, pas d'animation pulsante.
+  d'animation pulsante.
+- **Fenêtres web superposées pour tout (modèle Discord).** Episort se comporte comme
+  un logiciel de bureau : les confirmations sont des boîtes de dialogue natives du
+  système (rattachées à la fenêtre, jamais toujours au premier plan), les choix de
+  dossiers et de fichiers sont natifs, « À propos » suit la convention du système
+  (panneau standard sur macOS, petite fenêtre rattachée sur Windows et Linux), les
+  raccourcis clavier ouvrent une petite fenêtre séparée. Restent dans la fenêtre de
+  l'app : le contenu riche lié à l'étape en cours (navigateur du serveur, détail d'un
+  groupe, comparaison de copies) et les notifications brèves.
 
 ## Design Principles
 
@@ -82,5 +100,4 @@ Objectifs poursuivis au mieux, sans certification formelle :
   modales, aucun piège au clavier.
 - **Mouvement réduit**. Les transitions non essentielles suivent
   `prefers-reduced-motion`.
-- Interface bilingue FR/EN via les dictionnaires dans `assets/i18n` et les
-  libellés de workflow de `desktop/renderer/i18n.ts`.
+- Interface bilingue FR/EN via les dictionnaires de `desktop/renderer/i18n/`.

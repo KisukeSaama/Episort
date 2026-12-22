@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- Launch and update splash (desktop/main/splash.ts, desktop/splash/). Not part of the React app. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Episort</title>
+  </head>
+  <body>
+    <main class="splash">
+      <div class="logo" aria-hidden="true">
+        <div class="logo-breath">
+          <img class="logo-base" src="../../assets/branding/episort-logo-base.png" alt="" draggable="false" />
+          <img class="logo-tag" src="../../assets/branding/episort-logo-tag.png" alt="" draggable="false" />
+        </div>
+      </div>
+      <p class="wordmark">Episort</p>
+      <p class="status" role="status" aria-live="polite"></p>
+      <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-mode="indeterminate"><span class="fill"></span></div>
+      <p class="detail"></p>
+    </main>
+    <script type="module" src="../splash/main.ts"></script>
+  </body>
+</html>
